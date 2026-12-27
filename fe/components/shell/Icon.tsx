@@ -26,6 +26,7 @@ const paths = {
     bars: 'M4 6h16M4 12h16M4 18h16',
     close: 'M6 6l12 12M18 6L6 18',
     chevron: 'M9 6l6 6-6 6',
+    collapse: 'M11 7l-5 5 5 5M18 7l-5 5 5 5',
     plus: 'M12 5v14M5 12h14',
     logout: 'M10 4H4v16h6M15 8l4 4-4 4M19 12H9',
     cup: 'M4 8h13v6a5 5 0 01-5 5H9a5 5 0 01-5-5zM17 10h2a2 2 0 010 5h-2M8 2v3M12 2v3',

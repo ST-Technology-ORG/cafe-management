@@ -5,9 +5,9 @@ interface SidebarStore {
     /** Whether the drawer is wide on large screens; otherwise it shows icons only. On small ones it always starts closed. */
     drawerOpen: boolean;
     setDrawerOpen: (open: boolean) => void;
-    /** Sections the user opened or closed by hand, by title. Others follow the default. */
+    /** Sections the user opened or closed by hand, by name. Others follow the default. */
     sections: Record<string, boolean | undefined>;
-    setSection: (title: string, open: boolean | undefined) => void;
+    setSection: (name: string, open: boolean | undefined) => void;
 }
 
 /** Shared so the sidebar keeps its state between the admin and staff layouts and after a reload. */
@@ -17,7 +17,7 @@ export const useSidebarStore = create<SidebarStore>()(
             drawerOpen: true,
             setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
             sections: {},
-            setSection: (title, open) => set((state) => ({ sections: { ...state.sections, [title]: open } })),
+            setSection: (name, open) => set((state) => ({ sections: { ...state.sections, [name]: open } })),
         }),
         { name: 'sidebar-sections' }
     )

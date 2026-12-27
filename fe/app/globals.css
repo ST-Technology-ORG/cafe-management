@@ -451,7 +451,7 @@ body::before {
   border-radius: 4px;
 }
 
-/* Admin and staff area: navy sidebar, logo-blue accent, white cards on light grey.
+/* Admin and staff area: white sidebar, logo-blue accent, white cards on light grey.
    Scoped here so the customer menu keeps its own theme. */
 .app-shell {
   --bg-primary: #f5f7f9;
@@ -500,8 +500,8 @@ body::before {
 .app-shell .badge-danger { background: #fde0e3; color: #9b1c2c; }
 .app-shell .badge-info { background: #dce9ff; color: #1c4a99; }
 .app-shell .panel { background: #ffffff; border: 1px solid #e5e8ec; border-radius: 8px; }
-.sidebar-scroll { scrollbar-width: thin; scrollbar-color: #39435a transparent; }
-.sidebar-scroll::-webkit-scrollbar-thumb { background: #39435a; border: 0; }
+.sidebar-scroll { scrollbar-width: thin; scrollbar-color: #d5dae1 transparent; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background: #d5dae1; border: 0; }
 .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
 
 /* Printing a report: only the report itself. */
