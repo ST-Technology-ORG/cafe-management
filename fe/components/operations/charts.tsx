@@ -75,7 +75,7 @@ export function SalesChart({ points }: { points: TrendPoint[] }) {
                                         style={{ height: `${(point[metric] / max) * 100}%` }}
                                     >
                                         {points.length <= 10 && point[metric] > 0 && (
-                                            <span className="absolute bottom-full left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-semibold leading-4 text-[#111727]">{short(point[metric])}</span>
+                                            <span className="absolute bottom-full left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-semibold leading-4 text-[#111727]">{metric === 'sales' ? formatRs(Math.round(point.sales)) : point.orders}</span>
                                         )}
                                     </span>
                                 </span>
