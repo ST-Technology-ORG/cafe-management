@@ -44,6 +44,7 @@ export const normalizeOrder = (order: Order): Order => {
         totalAmount,
         discountPercentage,
         discountAmount,
+        rewardAmount: Number(order.rewardAmount ?? 0),
         paymentMethod,
     };
 };

@@ -8,6 +8,9 @@ import prisma from '../../config/database';
 import { AccountingService } from '../accounting/accounting.service';
 import { billQrText, qrDataUrl, readMerchantQr } from '../../utils/nepal-qr';
 import { isPaymentMethod } from '../../utils/payment-methods';
+import { can, NOT_ALLOWED } from '../../utils/permissions';
+import { LoyaltyService, spreadReward } from '../loyalty/loyalty.service';
+import { billLook } from '../settings/print-settings';
 
 // Owners reach every branch of their cafe; everyone else only the branches they are assigned to.
 const paymentScope = (req: AuthRequest) => {
@@ -19,7 +22,7 @@ const discountFrom = (value: unknown) => (value === undefined || value === null 
 
 const sendBill = async (res: Response, orders: OrderWithItems[]) => {
     const bill = joinOrders(orders);
-    const pdf = await generateBill(bill, await AccountingService.billTax(bill));
+    const pdf = await generateBill(bill, await AccountingService.billTax(bill), await billLook(bill.tenantId, bill.branchId));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Content-Disposition', `attachment; filename=Bill-${bill.tokenNumber || bill.id}.pdf`);
@@ -219,9 +222,12 @@ export class StaffController {
 
     static async payBill(req: AuthRequest, res: Response) {
         try {
-            const { orderIds, method, discountPercentage } = req.body;
+            const { orderIds, method, discountPercentage, loyalty } = req.body;
             if (!isPaymentMethod(method)) return res.status(400).json({ error: 'Choose how the customer paid' });
-            res.json(await OrderService.payBill(orderIds, { method, userId: req.user!.id, discountPercentage: discountFrom(discountPercentage) }, paymentScope(req)));
+            const discount = discountFrom(discountPercentage);
+            if (discount !== undefined && !(await can(req.user, 'discounts'))) return res.status(403).json({ error: NOT_ALLOWED });
+            const stampCard = loyalty?.phone ? { phone: loyalty.phone, name: loyalty.name, useReward: loyalty.useReward === true } : undefined;
+            res.json(await OrderService.payBill(orderIds, { method, userId: req.user!.id, discountPercentage: discount, loyalty: stampCard }, paymentScope(req)));
         } catch (error) {
             res.status(400).json({ error: safeErrorMessage(error, 'Failed to record the payment') });
         }
@@ -232,9 +238,32 @@ export class StaffController {
         try {
             const orders = await OrderService.ordersForBill(req.body.orderIds, paymentScope(req));
             const discount = discountFrom(req.body.discountPercentage);
-            await sendBill(res, orders.map((order) => (order.paidAt ? order : { ...order, ...OrderService.withDiscount(order, discount) })) as OrderWithItems[]);
+            const { phone, useReward } = req.body.loyalty ?? {};
+            const amounts = orders.map((order) => OrderService.billOrder(order, discount));
+            const reward = phone && useReward === true ? (await LoyaltyService.preview(paymentScope(req).tenantId, phone, amounts)).reward : 0;
+            const shares = spreadReward(amounts, reward);
+            await sendBill(
+                res,
+                orders.map((order, index) => {
+                    if (order.paidAt) return order;
+                    const { subtotalAmount, discountPercentage, discountAmount, totalAmount } = amounts[index]!;
+                    const share = shares[index]!;
+                    return { ...order, subtotalAmount, discountPercentage, discountAmount: discountAmount + share, totalAmount: totalAmount - share, rewardAmount: share };
+                }) as unknown as OrderWithItems[]
+            );
         } catch (error) {
             res.status(400).json({ error: safeErrorMessage(error, 'Failed to generate bill') });
+        }
+    }
+
+    /** The customer's stamps, and what their reward would take off this bill. */
+    static async previewLoyalty(req: AuthRequest, res: Response) {
+        try {
+            const orders = await OrderService.ordersForBill(req.body.orderIds, paymentScope(req));
+            const discount = discountFrom(req.body.discountPercentage);
+            res.json(await LoyaltyService.preview(paymentScope(req).tenantId, req.body.phone, orders.map((order) => OrderService.billOrder(order, discount))));
+        } catch (error) {
+            res.status(400).json({ error: safeErrorMessage(error, 'Could not look up the stamp card') });
         }
     }
 

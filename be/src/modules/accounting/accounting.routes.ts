@@ -2,6 +2,8 @@ import { Response, Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { authenticate, AuthRequest } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
+import { logged, rupees } from '../../utils/activity';
+import { requirePermission } from '../../utils/permissions';
 import { AccountingError, parseDay } from './accounting.common';
 import { AccountingService } from './accounting.service';
 import { syncBooks } from './posting';
@@ -11,6 +13,7 @@ const router: Router = Router();
 
 router.use(authenticate);
 router.use(requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'));
+router.use(requirePermission('accounting'));
 /** Things that shape the whole cafe's books are for the owner; managers work within their branches. */
 const ownerOnly = requireRole('ADMIN', 'SUPER_ADMIN');
 
@@ -53,18 +56,18 @@ const period = (req: AuthRequest): [string, string] => {
 };
 
 router.get('/settings', handle((scope) => AccountingService.settings(scope)));
-router.post('/setup', ownerOnly, handle((scope, req) => AccountingService.setup(scope, req.body || {}), 201));
-router.put('/settings', ownerOnly, handle((scope, req) => AccountingService.updateSettings(scope, req.body || {})));
-router.put('/lock', ownerOnly, handle((scope, req) => AccountingService.lock(scope, req.body || {})));
+router.post('/setup', ownerOnly, logged('accounting', () => 'Set up accounting'), handle((scope, req) => AccountingService.setup(scope, req.body || {}), 201));
+router.put('/settings', ownerOnly, logged('accounting', () => 'Changed the accounting settings'), handle((scope, req) => AccountingService.updateSettings(scope, req.body || {})));
+router.put('/lock', ownerOnly, logged('accounting', () => 'Closed or reopened the books'), handle((scope, req) => AccountingService.lock(scope, req.body || {})));
 
 router.get('/accounts', report((scope) => ReportsService.accounts(scope)));
-router.post('/accounts', ownerOnly, handle((scope, req) => AccountingService.createAccount(scope, req.body || {}), 201));
-router.put('/accounts/:id', ownerOnly, handle((scope, req) => AccountingService.updateAccount(scope, param(req, 'id'), req.body || {})));
+router.post('/accounts', ownerOnly, logged('accounting', ({ body }) => `Added the account ${body.name ?? ''}`.trim()), handle((scope, req) => AccountingService.createAccount(scope, req.body || {}), 201));
+router.put('/accounts/:id', ownerOnly, logged('accounting', ({ body }) => `Changed the account ${body.name ?? ''}`.trim()), handle((scope, req) => AccountingService.updateAccount(scope, param(req, 'id'), req.body || {})));
 router.get('/accounts/:id/ledger', report((scope, req) => ReportsService.ledger(scope, param(req, 'id'), ...period(req))));
 router.get('/expense-categories', handle((scope) => AccountingService.expenseCategories(scope)));
 
 router.get('/opening-balances', ownerOnly, handle((scope, req) => AccountingService.openingBalances(scope, req.query.branchId)));
-router.put('/opening-balances', ownerOnly, handle((scope, req) => AccountingService.setOpeningBalances(scope, req.body || {})));
+router.put('/opening-balances', ownerOnly, logged('accounting', () => 'Changed the opening balances'), handle((scope, req) => AccountingService.setOpeningBalances(scope, req.body || {})));
 
 router.get('/journal', report((scope, req) =>
     ReportsService.journal(scope, {
@@ -75,15 +78,15 @@ router.get('/journal', report((scope, req) =>
         page: Math.min(Math.max(Math.trunc(Number(req.query.page)) || 1, 1), 100_000),
     })
 ));
-router.post('/journal', ownerOnly, handle((scope, req) => AccountingService.createJournal(scope, req.body || {}), 201));
-router.post('/journal/:id/reverse', ownerOnly, handle((scope, req) => AccountingService.reverse(scope, param(req, 'id')), 201));
+router.post('/journal', ownerOnly, logged('accounting', ({ body }) => `Added a journal entry${body.memo ? `: ${body.memo}` : ''}`), handle((scope, req) => AccountingService.createJournal(scope, req.body || {}), 201));
+router.post('/journal/:id/reverse', ownerOnly, logged('accounting', () => 'Reversed a journal entry'), handle((scope, req) => AccountingService.reverse(scope, param(req, 'id')), 201));
 
-router.post('/money', handle((scope, req) => AccountingService.recordMoney(scope, req.body || {}), 201));
+router.post('/money', logged('accounting', ({ body }) => `Recorded money ${rupees(body.amount)}${body.note ? `: ${body.note}` : ''}`), handle((scope, req) => AccountingService.recordMoney(scope, req.body || {}), 201));
 router.get('/counts', report((scope) => ReportsService.counts(scope)));
-router.post('/counts', handle((scope, req) => AccountingService.countMoney(scope, req.body || {}), 201));
+router.post('/counts', logged('accounting', ({ body }) => `Counted money: ${rupees(body.counted)}`), handle((scope, req) => AccountingService.countMoney(scope, req.body || {}), 201));
 
 router.get('/receivables', report((scope) => ReportsService.receivables(scope)));
-router.post('/receivables/:id/write-off', ownerOnly, handle((scope, req) => AccountingService.writeOff(scope, param(req, 'id')), 201));
+router.post('/receivables/:id/write-off', ownerOnly, logged('accounting', () => 'Wrote off an unpaid order'), handle((scope, req) => AccountingService.writeOff(scope, param(req, 'id')), 201));
 router.get('/payables', report((scope) => ReportsService.payables(scope)));
 
 router.get('/overview', report((scope) => ReportsService.overview(scope)));

@@ -30,6 +30,9 @@ const paths = {
     plus: 'M12 5v14M5 12h14',
     logout: 'M10 4H4v16h6M15 8l4 4-4 4M19 12H9',
     cup: 'M4 8h13v6a5 5 0 01-5 5H9a5 5 0 01-5-5zM17 10h2a2 2 0 010 5h-2M8 2v3M12 2v3',
+    gift: 'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7C9 7 7 6 7 4.500S9.500 2 12 7c2.500-5 5-4 5-2.500S15 7 12 7z',
+    gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+    printer: 'M7 9V3h10v6M7 18H4V9h16v9h-3M7 14h10v7H7z',
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -15,6 +15,8 @@ import BranchSelector from '@/components/ui/BranchSelector';
 import CollectPayment from '@/components/payments/CollectPayment';
 import { errorMessage } from '@/lib/api/operations-service';
 import { printKot } from '@/lib/utils/print-kot';
+import { settingsService } from '@/lib/api/settings-service';
+import { useCan } from '@/lib/hooks/use-can';
 import { printPdf } from '@/lib/utils/print-pdf';
 import TableFloor from '@/components/pos/TableFloor';
 import { paymentService } from '@/lib/api/payment-service';
@@ -117,6 +119,8 @@ export default function StaffOrdersPage() {
     return current?.branches?.find((branch) => branch.id === branchId)?.hasTokenSystem ? 'menu' : 'tables';
   });
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const canPay = useCan('takePayments');
+  const canCancel = useCan('cancelOrders');
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [collecting, setCollecting] = useState<Order | null>(null);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
@@ -667,7 +671,9 @@ export default function StaffOrdersPage() {
 
       // Auto-generate & print KOT for new orders
       try {
-        printKot({ ...newOrder, table: newOrder.table ?? tables.find((table) => table.id === orderData.tableId) });
+        const printing = await settingsService.printing(newOrder.branchId).catch(() => null);
+        if (printing?.kotAutoPrint ?? true)
+          printKot({ ...newOrder, table: newOrder.table ?? tables.find((table) => table.id === orderData.tableId) }, printing);
       } catch (printError) {
         logger.error('Failed to auto-print KOT:', printError);
       }
@@ -1462,7 +1468,7 @@ export default function StaffOrdersPage() {
                               <div className="flex flex-col items-start sm:items-end space-y-2">
                                 <div className="flex flex-col items-start sm:items-end">
                                   <span className="text-xl font-bold text-gray-900">Rs. {order.totalAmount}</span>
-                                  {order.discountAmount > 0 && (
+                                  {order.discountPercentage > 0 && (
                                     <span className="text-xs font-medium text-emerald-600">
                                       {formatDiscountPercentage(order.discountPercentage)} off
                                     </span>
@@ -1495,7 +1501,7 @@ export default function StaffOrdersPage() {
                                   </select>
                                   {order.paidAt ? (
                                     <span className="inline-block rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-800">Paid</span>
-                                  ) : order.status !== OrderStatus.CANCELLED && (
+                                  ) : canPay && order.status !== OrderStatus.CANCELLED && (
                                     <button type="button" onClick={() => setCollecting(order)} className="h-8 rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white hover:bg-brand-700">
                                       Collect payment
                                     </button>
@@ -1510,7 +1516,7 @@ export default function StaffOrdersPage() {
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                                       </svg>
                                     </button>
-                                    {order.status !== 'CANCELLED' && (
+                                    {canCancel && order.status !== 'CANCELLED' && (
                                       <button
                                         onClick={() => handleCancelOrder(order.id)}
                                         disabled={updatingOrderId === order.id}
@@ -1702,7 +1708,7 @@ export default function StaffOrdersPage() {
                               <div className="flex flex-col items-start sm:items-end space-y-2">
                                 <div className="flex flex-col items-start sm:items-end">
                                   <span className="text-xl font-bold text-gray-900">Rs. {order.totalAmount}</span>
-                                  {order.discountAmount > 0 && (
+                                  {order.discountPercentage > 0 && (
                                     <span className="text-xs font-medium text-emerald-600">
                                       {formatDiscountPercentage(order.discountPercentage)} off
                                     </span>
@@ -1717,7 +1723,7 @@ export default function StaffOrdersPage() {
                                   </span>
                                   {order.paidAt ? (
                                     <span className="inline-block rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-800">Paid</span>
-                                  ) : order.status !== OrderStatus.CANCELLED && (
+                                  ) : canPay && order.status !== OrderStatus.CANCELLED && (
                                     <button type="button" onClick={() => setCollecting(order)} className="h-8 rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white hover:bg-brand-700">
                                       Collect payment
                                     </button>

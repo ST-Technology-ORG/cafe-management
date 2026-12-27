@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { OrderController } from './order.controller';
 import { authenticate } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
+import { logged, rupees } from '../../utils/activity';
+import { orderName } from '../../utils/pdf';
 
 const router: Router = Router();
 
@@ -25,6 +27,7 @@ router.put(
     '/:id/status',
     authenticate,
     requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN','EMPLOYEE'),
+    logged('orders', ({ body }, order) => (body.status === 'CANCELLED' ? `Cancelled order ${orderName(order)}, ${rupees(order.totalAmount)}` : null)),
     OrderController.updateOrderStatus
 );
 

@@ -34,6 +34,12 @@ model Tenant {
   journal       JournalEntry[]
   stockMoves    StockMovement[]
   cashCounts    CashCount[]
+  activity      ActivityLog[]
+  permissions   PermissionChange[]
+  printSettings PrintSettings[]
+  loyalty       LoyaltyProgram?
+  loyaltyCards  LoyaltyCard[]
+  loyaltyEvents LoyaltyEvent[]
 }
 
 model Plan {
@@ -115,6 +121,7 @@ model Branch {
   offers         Offer[]
   journal        JournalEntry[]
   cashCounts     CashCount[]
+  printSettings  PrintSettings?
 
   @@index([tenantId])
 }
@@ -139,26 +146,26 @@ model Table {
 }
 
 model MenuItem {
-  id                String      @id @default(uuid())
-  name              String
-  description       String?
-  price             Decimal     @db.Decimal(10, 2)
+  id                 String      @id @default(uuid())
+  name               String
+  description        String?
+  price              Decimal     @db.Decimal(10, 2)
   /// Percent off the price, set by the owner. Customers pay the reduced price.
-  discountPercentage Decimal    @default(0) @db.Decimal(5, 2)
-  category          String?
-  imageUrl          String?
-  isAvailable       Boolean     @default(true)
-  branchId          String
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
-  tenantId          String
-  sharedBranchIds   String[]    @default([])
-  disabledBranchIds String[]    @default([])
-  toppingIds        String[]    @default([])
-  branch            Branch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  tenant            Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  orderItems        OrderItem[]
-  recipe            Recipe?
+  discountPercentage Decimal     @default(0) @db.Decimal(5, 2)
+  category           String?
+  imageUrl           String?
+  isAvailable        Boolean     @default(true)
+  branchId           String
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  tenantId           String
+  sharedBranchIds    String[]    @default([])
+  disabledBranchIds  String[]    @default([])
+  toppingIds         String[]    @default([])
+  branch             Branch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tenant             Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orderItems         OrderItem[]
+  recipe             Recipe?
 
   @@index([branchId])
   @@index([category])
@@ -213,9 +220,14 @@ model Order {
   /// People served by a dine-in order; null when nobody entered it.
   guestCount                 Int?
   deliveryAddress            String?
+  /// Part of discountAmount that a stamp card reward paid for
+  rewardAmount               Decimal       @default(0) @db.Decimal(10, 2)
+  /// The stamps this bill gave or used; orders of one bill share it
+  loyaltyEventId             String?
   table                      Table?        @relation(fields: [tableId], references: [id])
   branch                     Branch        @relation(fields: [branchId], references: [id])
   tenant                     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  loyaltyEvent               LoyaltyEvent? @relation(fields: [loyaltyEventId], references: [id], onDelete: SetNull)
   orderItems                 OrderItem[]
 
   @@index([branchId])
@@ -225,6 +237,7 @@ model Order {
   @@index([tableId])
   @@index([createdAt])
   @@index([paidAt])
+  @@index([loyaltyEventId])
 }
 
 model OrderItem {
@@ -589,4 +602,106 @@ enum OrderStatus {
   COMPLETED
   CANCELLED
   CANCELLATION_PENDING
+}
+
+/// Who did what. Names are copied in, so the log still reads well after someone leaves.
+model ActivityLog {
+  id        String   @id @default(uuid())
+  tenantId  String
+  branchId  String?
+  userId    String?
+  userName  String
+  area      String
+  summary   String
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+/// A permission the owner switched away from its default for a role.
+model PermissionChange {
+  tenantId   String
+  role       UserRole
+  permission String
+  allowed    Boolean
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, role, permission])
+}
+
+/// How a branch prints its bills and kitchen tickets. A branch without a row uses the defaults.
+model PrintSettings {
+  branchId         String   @id
+  tenantId         String
+  paperWidth       Int      @default(80)
+  billName         String?
+  billAddress      String?
+  billPhone        String?
+  billFooter       String?
+  billShowLogo     Boolean  @default(false)
+  billShowCustomer Boolean  @default(true)
+  billShowQr       Boolean  @default(true)
+  billAutoPrint    Boolean  @default(false)
+  billCopies       Int      @default(1)
+  kotAutoPrint     Boolean  @default(true)
+  kotLargeText     Boolean  @default(true)
+  kotShowCustomer  Boolean  @default(true)
+  kotCopies        Int      @default(1)
+  updatedAt        DateTime @updatedAt
+  branch           Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+/// The cafe's stamp card: one stamp per paid bill, and a reward when the card is full.
+model LoyaltyProgram {
+  tenantId     String   @id
+  isActive     Boolean  @default(false)
+  stampsNeeded Int      @default(10)
+  minSpend     Decimal  @default(0) @db.Decimal(10, 2)
+  /// ITEM (a free dish), AMOUNT (rupees off) or PERCENT
+  rewardType   String   @default("ITEM")
+  rewardValue  Decimal  @default(0) @db.Decimal(10, 2)
+  /// Dish name for ITEM. A name, because each branch has its own menu.
+  rewardItem   String?
+  updatedAt    DateTime @updatedAt
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model LoyaltyCard {
+  id          String         @id @default(uuid())
+  tenantId    String
+  phone       String
+  name        String?
+  stamps      Int            @default(0)
+  rewardsUsed Int            @default(0)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  events      LoyaltyEvent[]
+
+  @@unique([tenantId, phone])
+  @@index([tenantId, updatedAt])
+}
+
+model LoyaltyEvent {
+  id        String      @id @default(uuid())
+  tenantId  String
+  cardId    String
+  /// BILL or MANUAL
+  kind      String
+  earned    Int         @default(0)
+  used      Int         @default(0)
+  note      String?
+  userId    String?
+  undoneAt  DateTime?
+  createdAt DateTime    @default(now())
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  card      LoyaltyCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  orders    Order[]
+
+  @@index([cardId, createdAt])
+  @@index([tenantId])
 }

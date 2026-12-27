@@ -2,6 +2,7 @@ import axios from 'axios';
 import { Order, PaymentMethod } from '../types';
 import apiClient from './api-client';
 import { API_BASE_URL } from './base-url';
+import type { BillLoyalty } from './loyalty-service';
 import { normalizeOrder } from './order-service';
 
 export interface PaymentQr {
@@ -29,12 +30,12 @@ export const paymentService = {
     },
 
     /** One payment for the whole bill. Without a discount, orders keep the one they already have. */
-    async payBill(orderIds: string[], method: PaymentMethod, discountPercentage?: number): Promise<Order[]> {
-        return (await apiClient.post<Order[]>('/staff/bills/payment', { orderIds, method, discountPercentage })).data.map(normalizeOrder);
+    async payBill(orderIds: string[], method: PaymentMethod, discountPercentage?: number, loyalty?: BillLoyalty): Promise<Order[]> {
+        return (await apiClient.post<Order[]>('/staff/bills/payment', { orderIds, method, discountPercentage, loyalty })).data.map(normalizeOrder);
     },
 
-    async billPdf(orderIds: string[], discountPercentage?: number): Promise<Blob> {
-        return (await apiClient.post('/staff/bills/print', { orderIds, discountPercentage }, { responseType: 'blob' })).data;
+    async billPdf(orderIds: string[], discountPercentage?: number, loyalty?: BillLoyalty): Promise<Blob> {
+        return (await apiClient.post('/staff/bills/print', { orderIds, discountPercentage, loyalty }, { responseType: 'blob' })).data;
     },
 
     async undo(orderId: string): Promise<Order> {

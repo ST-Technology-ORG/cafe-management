@@ -7,6 +7,7 @@ import { useSidebarStore } from '@/lib/store/sidebar-store';
 import BranchSelector from '@/components/ui/BranchSelector';
 import { UserRole } from '@/lib/types';
 import { cn } from '@/lib/utils/cn';
+import { userCan } from '@/lib/hooks/use-can';
 import { useLowStock } from '@/lib/hooks/useLowStock';
 import Icon from './Icon';
 import MenuSearch from './MenuSearch';
@@ -29,12 +30,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         else setMenuOpen((open) => !open);
     }, [setDrawerOpen]);
     const [search, setSearch] = useState('');
-    const nav = useMemo(() => navigationFor(user?.role), [user?.role]);
+    const nav = useMemo(() => navigationFor(user), [user]);
     // The order-taking screen fills the page and brings its own header.
     const isPos = pathname === '/staff/orders';
     const canSearchOrders = user?.role !== UserRole.EMPLOYEE;
     // Stock is managed by admins and managers only.
-    const lowStock = useLowStock(selectedBranchId, Boolean(user) && user?.role !== UserRole.EMPLOYEE);
+    const lowStock = useLowStock(selectedBranchId, Boolean(user) && user?.role !== UserRole.EMPLOYEE && userCan(user, 'stock'));
 
     useEffect(() => {
         if (hasHydrated) void refreshUser();

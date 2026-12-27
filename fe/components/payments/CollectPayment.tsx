@@ -6,9 +6,12 @@ import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Spinner from '@/components/ui/Spinner';
 import { errorMessage } from '@/lib/api/operations-service';
+import { settingsService } from '@/lib/api/settings-service';
 import { paymentService } from '@/lib/api/payment-service';
+import { useCan } from '@/lib/hooks/use-can';
 import { useLoad } from '@/lib/hooks/use-load';
 import { useAuthStore } from '@/lib/store/auth-store';
+import { toast } from '@/lib/store/toast-store';
 import { Order, OrderStatus, PaymentMethod } from '@/lib/types';
 import { billLines, billTitle, billTotals } from '@/lib/utils/bills';
 import { cn } from '@/lib/utils/cn';
@@ -18,8 +21,19 @@ import { orderNumber } from '@/lib/utils/order-number';
 import { PAYMENT_LABELS, QR_METHODS, paymentOptions } from '@/lib/utils/payment-methods';
 import { printPdf } from '@/lib/utils/print-pdf';
 import PayQr from './PayQr';
+import StampCard, { useStampCard } from './StampCard';
 
 const DISCOUNTS = [0, 5, 10, 15, 20];
+
+/** Prints the paid bill by itself when the branch asked for that in Settings. */
+const printPaidBill = async (orders: Order[]) => {
+    try {
+        const { billAutoPrint } = await settingsService.printing(orders[0].branchId);
+        if (billAutoPrint) printPdf(await paymentService.billPdf(orders.map((order) => order.id)));
+    } catch {
+        toast.error('The payment is saved, but the bill could not be printed. Print it from Orders.');
+    }
+};
 
 /** Takes the money for a whole bill. At a table that is everything ordered there and not paid yet. */
 export default function CollectPayment({ order, onClose, onPaid }: {
@@ -44,6 +58,7 @@ export default function CollectPayment({ order, onClose, onPaid }: {
 function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[]) => void }) {
     const isOwner = useAuthStore((state) => state.isAdmin());
     const [skipped, setSkipped] = useState<string[]>([]);
+    const canDiscount = useCan('discounts');
     const [method, setMethod] = useState<PaymentMethod>(orders[0]?.paymentMethod ?? PaymentMethod.CASH_PAYMENT);
     // Empty until staff choose one, so a discount already given on an order is kept.
     const [percentText, setPercentText] = useState<string | null>(null);
@@ -53,7 +68,9 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
     const chosen = orders.filter((order) => !skipped.includes(order.id));
     const percent = percentText === null ? undefined : Number(percentText || 0);
     const validPercent = percent === undefined || (percent >= 0 && percent <= 100);
-    const { subtotal, discount, total } = billTotals(chosen, validPercent ? percent : undefined);
+    const { subtotal, discount, total: beforeReward } = billTotals(chosen, validPercent ? percent : undefined);
+    const stampCard = useStampCard(chosen.map((order) => order.id), validPercent ? percent : undefined, orders.find((order) => order.customerPhone)?.customerPhone ?? '');
+    const total = Math.round((beforeReward - stampCard.reward) * 100) / 100;
     const rates = [...new Set(chosen.map((order) => order.discountPercentage))];
     const shownPercent = percent ?? (rates.length === 1 ? rates[0] : undefined);
     const cooking = chosen.filter((order) => order.status !== OrderStatus.COMPLETED).length;
@@ -75,8 +92,13 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
         setError('');
         const ids = chosen.map((order) => order.id);
         try {
-            if (what === 'print') printPdf(await paymentService.billPdf(ids, percent));
-            else return onPaid(await paymentService.payBill(ids, method, percent));
+            if (what === 'print') printPdf(await paymentService.billPdf(ids, percent, stampCard.forBill));
+            else {
+                const paid = await paymentService.payBill(ids, method, percent, stampCard.forBill);
+                // The money is in: a printer problem must not look like a payment problem.
+                void printPaidBill(paid);
+                return onPaid(paid);
+            }
         } catch (reason) {
             setError(errorMessage(reason, what === 'print' ? 'Could not print the bill' : 'Could not record the payment'));
         }
@@ -107,7 +129,7 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
                         <li key={line.key} className="flex justify-between gap-3"><span><b className="mr-1.5">{line.quantity}x</b>{line.name}</span><span className="flex-none tabular-nums">{formatRs(line.amount)}</span></li>
                     ))}
                 </ul>
-                <section>
+                {canDiscount && <section>
                     <h3 className="mb-2 text-sm font-semibold">Discount on the whole bill</h3>
                     <div className="flex flex-wrap gap-1.5">
                         {DISCOUNTS.map((value) => (
@@ -118,7 +140,8 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
                         </label>
                     </div>
                     {!validPercent && <p className="mt-1 text-sm text-[#b42336]">Enter a discount from 0 to 100.</p>}
-                </section>
+                </section>}
+                <StampCard card={stampCard} />
                 <fieldset>
                     <legend className="mb-2 text-sm font-semibold">How is the customer paying?</legend>
                     <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -148,18 +171,19 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
                 ) : <div className="flex justify-center py-6"><Spinner /></div>)}
             </div>
             <footer className="flex-none space-y-3 border-t border-[#e5e8ec] p-5">
-                {discount > 0 && (
+                {(discount > 0 || stampCard.reward > 0) && (
                     <div className="space-y-1 text-sm">
                         <p className="flex justify-between"><span>Subtotal</span><span className="tabular-nums">{formatRs(subtotal)}</span></p>
-                        <p className="flex justify-between text-[#15703f]"><span>Discount{shownPercent ? ` (${shownPercent}%)` : ''}</span><span className="tabular-nums">-{formatRs(discount)}</span></p>
+                        {discount > 0 && <p className="flex justify-between text-[#15703f]"><span>Discount{shownPercent ? ` (${shownPercent}%)` : ''}</span><span className="tabular-nums">-{formatRs(discount)}</span></p>}
+                        {stampCard.reward > 0 && <p className="flex justify-between text-[#15703f]"><span>Stamp card reward</span><span className="tabular-nums">-{formatRs(stampCard.reward)}</span></p>}
                     </div>
                 )}
                 <p className="flex items-baseline justify-between"><span className="font-semibold">To pay</span><span className="text-2xl font-bold tabular-nums">{formatRs(total)}</span></p>
                 {cooking > 0 && <p className="text-sm text-[#8a5300]">{cooking === 1 ? '1 order is' : `${cooking} orders are`} still in the kitchen.</p>}
                 {error && <p role="alert" className="text-sm text-[#b42336]">{error}</p>}
                 <div className="flex gap-2">
-                    <Button variant="outline" size="sm" isLoading={busy === 'print'} disabled={busy !== null || !validPercent || chosen.length === 0} onClick={() => void run('print')}>Print bill</Button>
-                    <Button size="sm" className="flex-1" isLoading={busy === 'pay'} disabled={busy !== null || !validPercent || chosen.length === 0} onClick={() => void run('pay')}>{PAYMENT_LABELS[method]} payment received</Button>
+                    <Button variant="outline" size="sm" isLoading={busy === 'print'} disabled={busy !== null || !validPercent || chosen.length === 0 || stampCard.waiting} onClick={() => void run('print')}>Print bill</Button>
+                    <Button size="sm" className="flex-1" isLoading={busy === 'pay'} disabled={busy !== null || !validPercent || chosen.length === 0 || stampCard.waiting} onClick={() => void run('pay')}>{PAYMENT_LABELS[method]} payment received</Button>
                 </div>
             </footer>
         </div>

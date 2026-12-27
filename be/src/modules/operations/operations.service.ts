@@ -533,6 +533,12 @@ export class OperationsService {
         return this.present(def, updated);
     }
 
+    /** A row as it is now, for the activity log. */
+    static async nameOf(key: string, tenantId: string, id: string) {
+        const def = this.resource(key);
+        return this.delegate(prisma, def.model).findFirst({ where: { id, tenantId }, include: def.include });
+    }
+
     static async remove(key: string, scope: Scope, id: string) {
         const def = this.resource(key);
         const row = await this.find(def, scope, id);

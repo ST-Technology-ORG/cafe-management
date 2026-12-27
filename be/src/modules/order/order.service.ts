@@ -1,6 +1,7 @@
 import { OrderType, PaymentMethod } from '@prisma/client';
 import { salePrice } from '../menu/menu.service';
 import prisma from '../../config/database';
+import { BillOrder, LoyaltyService } from '../loyalty/loyalty.service';
 import { TokenManager } from '../../utils/token';
 import { deductOrderStock } from '../../utils/stock';
 import { syncBooksSoon } from '../accounting/posting';
@@ -410,22 +411,74 @@ export class OrderService {
         return { subtotalAmount, discountPercentage, discountAmount, totalAmount: roundCurrency(Math.max(subtotalAmount - discountAmount, 0)) };
     }
 
+    /** An order's amounts and dishes, as the stamp card reward needs them. */
+    static billOrder(order: Awaited<ReturnType<typeof OrderService.ordersForBill>>[number], percent?: number): BillOrder {
+        return {
+            id: order.id,
+            ...this.withDiscount(order, percent),
+            lines: order.orderItems.map((item) => ({ name: item.menuItem.name, price: Number(item.price) })),
+        };
+    }
+
+    /**
+     * Undoes a payment that gave or used stamps. The whole bill goes back to unpaid, because its
+     * reward and its stamp belong to all of its orders together.
+     */
+    private static async undoStampedBill(eventId: string, tenantId: string) {
+        await prisma.$transaction(
+            async (tx) => {
+                await LoyaltyService.undoBill(tx, tenantId, eventId);
+                const orders = await tx.order.findMany({ where: { tenantId, loyaltyEventId: eventId, paidAt: { not: null } } });
+                for (const order of orders) {
+                    const reward = Number(order.rewardAmount);
+                    const { count } = await tx.order.updateMany({
+                        where: { id: order.id, loyaltyEventId: eventId, paidAt: { not: null } },
+                        data: {
+                            paidAt: null,
+                            paidBy: null,
+                            loyaltyEventId: null,
+                            rewardAmount: 0,
+                            discountAmount: roundCurrency(Number(order.discountAmount) - reward),
+                            totalAmount: roundCurrency(Number(order.totalAmount) + reward),
+                        },
+                    });
+                    if (count === 0) throw new Error('This payment was just undone by someone else');
+                }
+            },
+            { maxWait: 10_000, timeout: 20_000 }
+        );
+    }
+
     /** Takes one payment, with one discount, for several orders. Either all of them are paid or none. */
     static async payBill(
         ids: unknown,
-        payment: { method: PaymentMethod; userId: string; discountPercentage?: number },
+        payment: { method: PaymentMethod; userId: string; discountPercentage?: number; loyalty?: { phone: unknown; name?: unknown; useReward?: boolean } },
         scope: { tenantId: string; branchIds?: string[] }
     ) {
         const orders = await this.ordersForBill(ids, scope);
         const paidAt = new Date();
+        const amounts = orders.map((order) => this.billOrder(order, payment.discountPercentage));
         await prisma.$transaction(
             async (tx) => {
-                for (const order of orders) {
-                    const { discountPercentage, discountAmount, totalAmount } = this.withDiscount(order, payment.discountPercentage);
+                const stamps = payment.loyalty ? await LoyaltyService.settleBill(tx, scope.tenantId, payment.loyalty, amounts, payment.userId) : null;
+                for (const [index, order] of orders.entries()) {
+                    const { discountPercentage } = amounts[index]!;
+                    const reward = stamps?.shares[index] ?? 0;
                     // The conditions are in the update itself, so two people cannot take the same payment twice.
                     const { count } = await tx.order.updateMany({
                         where: { id: order.id, tenantId: scope.tenantId, paidAt: null, status: { not: 'CANCELLED' } },
-                        data: { paidAt, paidBy: payment.userId, paymentMethod: payment.method, discountPercentage, discountAmount, totalAmount },
+                        data: {
+                            paidAt,
+                            paidBy: payment.userId,
+                            paymentMethod: payment.method,
+                            discountPercentage,
+                            discountAmount: roundCurrency(amounts[index]!.discountAmount + reward),
+                            totalAmount: roundCurrency(amounts[index]!.totalAmount - reward),
+                            rewardAmount: reward,
+                            loyaltyEventId: stamps?.eventId ?? null,
+                            ...(stamps?.phone && !order.customerPhone && { customerPhone: stamps.phone }),
+                            ...(stamps?.name && !order.customerName && { customerName: stamps.name }),
+                        },
                     });
                     if (count === 0) throw new Error('Part of this bill was already paid or cancelled. Open it again.');
                 }
@@ -443,6 +496,14 @@ export class OrderService {
         scope: { tenantId: string; branchIds?: string[] }
     ) {
         const where = { id, tenantId: scope.tenantId, ...(scope.branchIds && { branchId: { in: scope.branchIds } }) };
+        if (!payment) {
+            const stamped = await prisma.order.findFirst({ where: { ...where, paidAt: { not: null }, loyaltyEventId: { not: null } }, select: { loyaltyEventId: true } });
+            if (stamped?.loyaltyEventId) {
+                await this.undoStampedBill(stamped.loyaltyEventId, scope.tenantId);
+                syncBooksSoon(scope.tenantId);
+                return prisma.order.findFirstOrThrow({ where, include: { orderItems: { include: { menuItem: true } }, branch: true, table: true } });
+            }
+        }
         // The conditions are in the update itself, so two people cannot record the same payment twice.
         const { count } = await prisma.order.updateMany({
             where: { ...where, ...(payment ? { paidAt: null, status: { not: 'CANCELLED' } } : { paidAt: { not: null } }) },

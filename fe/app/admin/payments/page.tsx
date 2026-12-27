@@ -9,6 +9,7 @@ import { DataTable, PageHeader, RowButton, StatCards } from '@/components/operat
 import { errorMessage } from '@/lib/api/operations-service';
 import { orderService } from '@/lib/api/order-service';
 import { paymentService } from '@/lib/api/payment-service';
+import { useCan } from '@/lib/hooks/use-can';
 import { useLoad } from '@/lib/hooks/use-load';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { toast } from '@/lib/store/toast-store';
@@ -22,6 +23,7 @@ const sum = (rows: Order[]) => rows.reduce((total, row) => total + row.totalAmou
 
 export default function PaymentsPage() {
     const branchId = useAuthStore((state) => state.selectedBranchId);
+    const canUndo = useCan('undoPayments');
     const [days, setDays] = useState(7);
     const [method, setMethod] = useState('');
     const [undoing, setUndoing] = useState<string | null>(null);
@@ -39,7 +41,7 @@ export default function PaymentsPage() {
         setUndoing(order.id);
         try {
             await paymentService.undo(order.id);
-            toast.success(`Order #${orderNumber(order)} is back in the bills to pay`);
+            toast.success(order.loyaltyEventId ? 'The whole bill is back in the bills to pay, and its stamps are undone' : `Order #${orderNumber(order)} is back in the bills to pay`);
         } catch (error) {
             toast.error(errorMessage(error, 'Could not undo this payment'));
         }
@@ -84,7 +86,7 @@ export default function PaymentsPage() {
                                 { label: 'Discount', numeric: true, render: (row) => (row.discountAmount ? formatRs(row.discountAmount) : '-') },
                                 { label: 'Amount', numeric: true, render: (row) => formatRs(row.totalAmount) },
                             ]}
-                            actions={(row) => <RowButton danger disabled={undoing !== null} onClick={() => void undo(row)}>Undo</RowButton>}
+                            actions={canUndo ? (row) => <RowButton danger disabled={undoing !== null} onClick={() => void undo(row)}>Undo</RowButton> : undefined}
                         />
                     </section>
                 </>

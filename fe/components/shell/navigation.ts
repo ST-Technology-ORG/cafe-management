@@ -1,10 +1,14 @@
-import { UserRole } from '@/lib/types';
+import type { Permission } from '@/lib/api/settings-service';
+import { userCan } from '@/lib/hooks/use-can';
+import { User, UserRole } from '@/lib/types';
 import type { IconName } from './Icon';
 
 export interface NavChild {
     name: string;
     href: string;
     roles?: UserRole[];
+    /** What the owner must have allowed this role to do. */
+    needs?: Permission;
 }
 
 /** A page, or a section that folds open to show its pages. */
@@ -12,6 +16,7 @@ export interface NavItem {
     name: string;
     icon: IconName;
     roles: UserRole[];
+    needs?: Permission;
     href?: string;
     children?: NavChild[];
 }
@@ -32,6 +37,7 @@ const items: NavItem[] = [
         name: 'Menu',
         icon: 'menu',
         roles: managers,
+        needs: 'menu',
         children: [
             { name: 'Menu Items', href: '/admin/menu' },
             { name: 'Categories', href: '/admin/category' },
@@ -52,6 +58,7 @@ const items: NavItem[] = [
         name: 'Inventory',
         icon: 'box',
         roles: managers,
+        needs: 'stock',
         children: [
             { name: 'Stock Items', href: '/admin/inventory' },
             { name: 'Purchases', href: '/admin/purchases' },
@@ -62,6 +69,7 @@ const items: NavItem[] = [
         name: 'Accounting',
         icon: 'book',
         roles: managers,
+        needs: 'accounting',
         children: [
             { name: 'Overview', href: '/admin/accounting/overview' },
             { name: 'Payments', href: '/admin/payments' },
@@ -73,16 +81,39 @@ const items: NavItem[] = [
             { name: 'Accounting Settings', href: '/admin/accounting/settings', roles: admins },
         ],
     },
-    { name: 'Sales Reports', href: '/admin/reports', icon: 'chart', roles: managers },
-    { name: 'Customers', href: '/admin/customers', icon: 'users', roles: managers },
-    { name: 'Staff', href: '/admin/employees', icon: 'staff', roles: managers },
+    { name: 'Sales Reports', href: '/admin/reports', icon: 'chart', roles: managers, needs: 'reports' },
+    { name: 'Customers', href: '/admin/customers', icon: 'users', roles: managers, needs: 'reports' },
+    { name: 'Loyalty', href: '/admin/loyalty', icon: 'gift', roles: managers, needs: 'loyalty' },
+    { name: 'Staff', href: '/admin/employees', icon: 'staff', roles: managers, needs: 'staff' },
     { name: 'Branches', href: '/admin/branches', icon: 'shop', roles: admins },
+    {
+        name: 'Settings',
+        icon: 'gear',
+        roles: managers,
+        children: [
+            { name: 'Bills & Printing', href: '/admin/settings/printing', needs: 'printing' },
+            { name: 'User Roles', href: '/admin/settings/roles', roles: admins },
+            { name: 'Activity Log', href: '/admin/settings/activity', roles: admins },
+        ],
+    },
 ];
 
-export const navigationFor = (role?: UserRole): NavItem[] =>
+type Viewer = Pick<User, 'role' | 'permissions'> | null | undefined;
+const mayOpen = (viewer: Viewer, { roles, needs }: Pick<NavChild, 'roles' | 'needs'>) =>
+    Boolean(viewer && (!roles || roles.includes(viewer.role)) && (!needs || userCan(viewer, needs)));
+
+export const navigationFor = (viewer: Viewer): NavItem[] =>
     items
-        .filter((item) => role && item.roles.includes(role))
-        .map((item) => ({ ...item, children: item.children?.filter((child) => !child.roles || (role && child.roles.includes(role))) }));
+        .filter((item) => mayOpen(viewer, item))
+        .map((item) => ({ ...item, children: item.children?.filter((child) => mayOpen(viewer, child)) }))
+        .filter((item) => item.href || item.children?.length);
+
+/** Whether this page is in the menu, but not for this person. */
+export const isClosedPage = (pathname: string, viewer: Viewer) => {
+    const covers = (href?: string) => Boolean(href && isActivePath(pathname, href));
+    const known = items.some((item) => covers(item.href) || item.children?.some((child) => covers(child.href)));
+    return known && !navigationFor(viewer).some((item) => isItemActive(pathname, item));
+};
 
 export const isActivePath = (pathname: string, href: string) =>
     href === '/admin' || href === '/staff'

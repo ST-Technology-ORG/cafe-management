@@ -164,6 +164,10 @@ export class AdminService {
         }
 
         const { branchIds, imageUrl, ...updateData } = data;
+        if (branchIds?.length) {
+            const own = await prisma.branch.count({ where: { id: { in: branchIds }, tenantId } });
+            if (own !== new Set(branchIds).size) throw new Error('One or more branches not found for this tenant');
+        }
 
         const user = await prisma.user.update({
             where: { id },

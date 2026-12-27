@@ -157,6 +157,13 @@ export class AdminController {
                 return res.status(400).json({ error: 'Tenant context missing' });
             }
 
+            if (role !== undefined && !['ADMIN', 'MANAGER', 'EMPLOYEE'].includes(role)) {
+                return res.status(400).json({ error: 'Invalid role' });
+            }
+            if (id === req.user.id && role !== undefined && role !== req.user.role) {
+                return res.status(400).json({ error: 'You cannot change your own role' });
+            }
+
             if (isManager(req)) {
                 if (role === 'ADMIN') {
                     return res.status(403).json({ error: 'Managers cannot promote to admin' });
@@ -168,6 +175,9 @@ export class AdminController {
                 const hasAccess = employee.branchIds.some((bid: string) => managerBranchIds(req).includes(bid));
                 if (!hasAccess) {
                     return res.status(403).json({ error: 'Forbidden: Not your branch' });
+                }
+                if (employee.role === 'ADMIN' || employee.role === 'SUPER_ADMIN') {
+                    return res.status(403).json({ error: 'Managers cannot change admins' });
                 }
             }
 

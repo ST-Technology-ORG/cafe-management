@@ -4,16 +4,26 @@ import { CategoryController } from './category.controller';
 import { authenticate } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
 import { uploadMenuImage } from '../../middleware/upload';
+import prisma from '../../config/database';
+import { changesBetween, logged, rupees } from '../../utils/activity';
+import { AuthRequest } from '../../middleware/auth';
+import { requirePermission } from '../../utils/permissions';
 
 const router: Router = Router();
+
+const dishBefore = (req: AuthRequest) => prisma.menuItem.findFirst({ where: { id: String(req.params.id), tenantId: req.user!.tenantId } });
+const categoryBefore = (req: AuthRequest) => prisma.category.findFirst({ where: { id: String(req.params.id), tenantId: req.user!.tenantId } });
+const DISH_FIELDS = { name: 'name', price: 'price', discountPercentage: 'discount', category: 'category', isAvailable: 'available' };
+const DISH_VALUES = { price: rupees, discountPercentage: (value: unknown) => `${Number(value ?? 0)}%` };
 
 // Protected routes for menu management
 router.post(
     '/items',
     authenticate,
-    requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+    requirePermission('menu'),
     uploadMenuImage.single('image'),
     MenuController.createMenuItemValidation,
+    logged('menu', (_req, dish) => `Added ${dish.name}, ${rupees(dish.price)}`),
     MenuController.createMenuItem
 );
 
@@ -34,16 +44,25 @@ router.get(
 router.put(
     '/items/:id',
     authenticate,
-    requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+    requirePermission('menu'),
     uploadMenuImage.single('image'),
     MenuController.updateMenuItemValidation,
+    logged(
+        'menu',
+        (_req, dish, before) => {
+            const changes = changesBetween(before, dish, DISH_FIELDS, DISH_VALUES);
+            return `Changed ${before?.name ?? dish.name}${changes && `: ${changes}`}`;
+        },
+        dishBefore
+    ),
     MenuController.updateMenuItem
 );
 
 router.delete(
     '/items/:id',
     authenticate,
-    requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+    requirePermission('menu'),
+    logged('menu', (_req, _answer, before) => `Deleted ${before?.name ?? 'a menu item'}`, dishBefore),
     MenuController.deleteMenuItem
 );
 
@@ -51,8 +70,9 @@ router.delete(
 router.post(
     '/categories',
     authenticate,
-    requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+    requirePermission('menu'),
     CategoryController.createCategoryValidation,
+    logged('menu', (_req, category) => `Added the category ${category.name}`),
     CategoryController.createCategory
 );
 
@@ -73,14 +93,16 @@ router.get(
 router.put(
     '/categories/:id',
     authenticate,
-    requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+    requirePermission('menu'),
+    logged('menu', (_req, category, before) => `Changed the category ${before?.name ?? category.name}`, categoryBefore),
     CategoryController.updateCategory
 );
 
 router.delete(
     '/categories/:id',
     authenticate,
-    requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+    requirePermission('menu'),
+    logged('menu', (_req, _answer, before) => `Deleted the category ${before?.name ?? ''}`.trim(), categoryBefore),
     CategoryController.deleteCategory
 );
 

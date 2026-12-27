@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { AuthService } from './auth.service';
 import { body, validationResult } from 'express-validator';
+import { recordActivity } from '../../utils/activity';
 import { safeErrorMessage } from '../../utils/errors';
 
 const isDatabaseUnavailableError = (error: unknown) => {
@@ -69,6 +70,7 @@ export class AuthController {
 
             const { email, password } = req.body;
             const result = await AuthService.login(email, password);
+            void recordActivity({ tenantId: result.user.tenantId, userId: result.user.id, area: 'signin', summary: 'Signed in' });
 
             res.json(result);
         } catch (error) {

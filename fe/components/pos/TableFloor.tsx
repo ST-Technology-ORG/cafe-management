@@ -11,6 +11,7 @@ import Modal from '@/components/ui/Modal';
 import { orderService } from '@/lib/api/order-service';
 import { paymentService } from '@/lib/api/payment-service';
 import { tableService } from '@/lib/api/table-service';
+import { useCan } from '@/lib/hooks/use-can';
 import { useLoad } from '@/lib/hooks/use-load';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { toast } from '@/lib/store/toast-store';
@@ -22,6 +23,7 @@ import { orderNumber } from '@/lib/utils/order-number';
 
 /** Every table with who is sitting there. A table is taken until its food is served and its bill is paid. */
 export default function TableFloor({ branchId, usesTables, onOrder }: { branchId: string; usesTables: boolean; onOrder: (table: RestaurantTable | null) => void }) {
+    const canPay = useCan('takePayments');
     const canEdit = useAuthStore((state) => state.isAdmin());
     const { data, failed, reload } = useLoad(async () => {
         const [tables, unpaid, active] = await Promise.all([
@@ -89,7 +91,7 @@ export default function TableFloor({ branchId, usesTables, onOrder }: { branchId
                                     <p className="text-[13px] text-[#5b6472]">{STATE[bill.orders[0].status]}, {sittingTime(bill.orders[0].createdAt, data.now)} ago</p>
                                 </div>
                                 <span className="text-lg font-bold tabular-nums">{formatRs(billTotals(bill.orders).total)}</span>
-                                <Button size="sm" onClick={() => setCollecting(bill.orders[0])}>Take payment</Button>
+                                {canPay && <Button size="sm" onClick={() => setCollecting(bill.orders[0])}>Take payment</Button>}
                             </li>
                         ))}
                     </ul>
@@ -118,7 +120,7 @@ export default function TableFloor({ branchId, usesTables, onOrder }: { branchId
                             <p className="flex items-baseline justify-between"><span className="font-semibold">{unpaid.length ? 'Bill so far' : 'Everything is paid'}</span>{unpaid.length > 0 && <span className="text-2xl font-bold tabular-nums">{formatRs(billTotals(unpaid).total)}</span>}</p>
                             <div className="flex gap-2">
                                 <Button size="sm" variant="outline" className="flex-1" onClick={() => { setOpenId(null); onOrder(open); }}><Icon name="plus" />Add items</Button>
-                                {unpaid.length > 0 && <Button size="sm" className="flex-1" onClick={() => setCollecting(unpaid[0])}>Take payment</Button>}
+                                {canPay && unpaid.length > 0 && <Button size="sm" className="flex-1" onClick={() => setCollecting(unpaid[0])}>Take payment</Button>}
                             </div>
                         </footer>
                     </div>

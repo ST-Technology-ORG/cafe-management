@@ -16,6 +16,8 @@ export interface User {
     branchIds?: string[];
     branches?: Branch[];
     tenantId: string;
+    /** What the owner allows this person's role to do. */
+    permissions?: string[];
     createdAt: string;
     updatedAt: string;
 }
@@ -213,6 +215,9 @@ export interface Order {
     totalAmount: number;
     discountPercentage: number;
     discountAmount: number;
+    /** Part of discountAmount that a stamp card reward paid for. */
+    rewardAmount?: number;
+    loyaltyEventId?: string | null;
     items: OrderItem[];
     createdAt: string;
     updatedAt: string;

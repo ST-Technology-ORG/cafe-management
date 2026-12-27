@@ -5,6 +5,7 @@ import { body, validationResult } from 'express-validator';
 import { safeErrorMessage } from '../../utils/errors';
 import { orderQrText, orderRemark, qrDataUrl, readMerchantQr } from '../../utils/nepal-qr';
 import { PAYMENT_METHODS } from '../../utils/payment-methods';
+import { can, NOT_ALLOWED } from '../../utils/permissions';
 
 export class OrderController {
     static createOrderValidation = [
@@ -53,6 +54,9 @@ export class OrderController {
 
             if (hasDiscount && !authReq.user) {
                 return res.status(403).json({ error: 'Discounts can only be applied by staff accounts' });
+            }
+            if (hasDiscount && !(await can(authReq.user, 'discounts'))) {
+                return res.status(403).json({ error: NOT_ALLOWED });
             }
 
             if (
@@ -210,6 +214,10 @@ export class OrderController {
 
             if (!req.user?.tenantId) {
                 return res.status(400).json({ error: 'Tenant context missing' });
+            }
+
+            if (status === 'CANCELLED' && !(await can(req.user, 'cancelOrders'))) {
+                return res.status(403).json({ error: NOT_ALLOWED });
             }
 
             const branchConstraint =

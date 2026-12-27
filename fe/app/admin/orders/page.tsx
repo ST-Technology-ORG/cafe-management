@@ -13,6 +13,7 @@ import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Toast from '@/components/ui/Toast';
 import { orderService } from '@/lib/api/order-service';
+import { useCan } from '@/lib/hooks/use-can';
 import { useLoad } from '@/lib/hooks/use-load';
 import { useMoveOrder } from '@/lib/hooks/use-move-order';
 import { useAuthStore } from '@/lib/store/auth-store';
@@ -80,6 +81,7 @@ export default function AdminOrdersPage() {
     const [to, setTo] = useState(() => toDateInput(new Date()));
     const [search, setSearch] = useState('');
     const [openId, setOpenId] = useState<string | null>(null);
+    const canCancel = useCan('cancelOrders');
     const [cancelling, setCancelling] = useState<Order | null>(null);
 
     // Open orders are shown whatever day they were made, so one left from last night is not missed.
@@ -135,7 +137,7 @@ export default function AdminOrdersPage() {
             <>
                 {step && <RowButton disabled={savingId !== null} onClick={() => void move(order, step.status)}>{savingId === order.id ? 'Saving...' : step.action}</RowButton>}
                 {order.status !== OrderStatus.CANCELLED && <RowButton onClick={() => void printBill(order)}>Print bill</RowButton>}
-                {isOpen(order) && !order.paidAt && <RowButton danger disabled={savingId !== null} onClick={() => setCancelling(order)}>Cancel</RowButton>}
+                {isOpen(order) && !order.paidAt && canCancel && <RowButton danger disabled={savingId !== null} onClick={() => setCancelling(order)}>Cancel</RowButton>}
             </>
         );
     };

@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { Order, OrderStatus, OrderType } from '@/lib/types';
 import { orderTypeLabel } from '@/lib/utils/order-helpers';
+import { settingsService } from '@/lib/api/settings-service';
+import { useCan } from '@/lib/hooks/use-can';
 import { orderService } from '@/lib/api/order-service';
 import CollectPayment from '@/components/payments/CollectPayment';
 import { paymentLabel } from '@/lib/utils/payment-methods';
@@ -27,6 +29,8 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
     const [isLoading, setIsLoading] = useState(false);
     const [isUpdating, setIsUpdating] = useState(false);
     const [newStatus, setNewStatus] = useState<OrderStatus>(OrderStatus.PENDING);
+    const canPay = useCan('takePayments');
+    const canCancel = useCan('cancelOrders');
     const [showCancelConfirm, setShowCancelConfirm] = useState(false);
     const [collecting, setCollecting] = useState(false);
     const [toast, setToast] = useState<{ message: string; type: 'success' | 'error'; isVisible: boolean }>({
@@ -126,7 +130,7 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
     };
 
     const handleGenerateKOT = () => {
-        if (order) printKot(order);
+        if (order) void settingsService.printing(order.branchId).catch(() => null).then((settings) => printKot(order, settings));
     };
 
     const handleGenerateBill = async () => {
@@ -271,10 +275,16 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
                                 <span>Subtotal</span>
                                 <span>Rs. {order.subtotalAmount.toFixed(2)}</span>
                             </div>
-                            {order.discountAmount > 0 && (
+                            {(order.rewardAmount ?? 0) > 0 && (
+                                <div className="flex justify-between items-center text-sm text-[#15703f]">
+                                    <span>Stamp card reward</span>
+                                    <span>- Rs. {order.rewardAmount!.toFixed(2)}</span>
+                                </div>
+                            )}
+                            {order.discountAmount > (order.rewardAmount ?? 0) && (
                                 <div className="flex justify-between items-center text-sm text-emerald-600">
                                     <span>Discount ({formatDiscountPercentage(order.discountPercentage)})</span>
-                                    <span>- Rs. {order.discountAmount.toFixed(2)}</span>
+                                    <span>- Rs. {(order.discountAmount - (order.rewardAmount ?? 0)).toFixed(2)}</span>
                                 </div>
                             )}
                             <div className="flex justify-between items-center pt-2 border-t border-gray-100">
@@ -288,7 +298,7 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
                         <div className="space-y-4">
                             {order.paidAt ? (
                                 <p className="rounded-lg bg-[#d6f2e1] px-3 py-2 text-sm font-semibold text-[#14603a]">Paid, {paymentLabel(order.paymentMethod)}</p>
-                            ) : order.status !== OrderStatus.CANCELLED && (
+                            ) : canPay && order.status !== OrderStatus.CANCELLED && (
                                 <Button fullWidth onClick={() => setCollecting(true)}>Collect payment</Button>
                             )}
                             <div className="flex gap-2">
@@ -301,6 +311,7 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
                                             // Do not let users move a terminal order to another status
                                             isTerminal(order.status) ? status === order.status : true
                                         )
+                                        .filter(status => canCancel || status !== OrderStatus.CANCELLED || status === order.status)
                                         .filter(status => status !== OrderStatus.CANCELLATION_PENDING || status === order.status)
                                         .map(status => ({
                                             value: status,

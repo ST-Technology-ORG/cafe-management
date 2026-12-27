@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import PDFDocument from 'pdfkit';
 import { Order, OrderItem, MenuItem, Branch, Prisma } from '@prisma/client';
+import type { BillLook } from '../modules/settings/print-settings';
 import { orderQrText, qrPng } from './nepal-qr';
 
 export type OrderWithItems = Order & {
@@ -15,6 +16,9 @@ export type OrderWithItems = Order & {
 };
 
 const receiptNumber = (order: Pick<Order, 'id' | 'tokenNumber'>) => String(order.tokenNumber ?? order.id.slice(-6).toUpperCase());
+
+/** "#A08640", for people to recognise an order by. */
+export const orderName = (order: Pick<Order, 'id' | 'tokenNumber'>) => `#${receiptNumber(order)}`;
 
 /** Several orders as one, so a table gets a single bill. The same dish at the same price is one line. */
 export const joinOrders = (orders: OrderWithItems[]): OrderWithItems => {
@@ -39,6 +43,7 @@ export const joinOrders = (orders: OrderWithItems[]): OrderWithItems => {
         orderItems: [...lines.values()],
         subtotalAmount,
         discountAmount,
+        rewardAmount: sum((order) => order.rewardAmount),
         // 0 when the orders had different rates: the bill then shows only the amount.
         discountPercentage: new Prisma.Decimal(rates.size === 1 ? [...rates][0]! : 0),
         totalAmount: sum((order) => order.totalAmount),
@@ -47,35 +52,43 @@ export const joinOrders = (orders: OrderWithItems[]): OrderWithItems => {
 };
 
 const PT_PER_MM = 72 / 25.4;
-const PAPER_WIDTH_MM = 80;
-const RECEIPT_WIDTH_PT = PAPER_WIDTH_MM * PT_PER_MM;
-const RECEIPT_PAGE_SIZE: [number, number] = [RECEIPT_WIDTH_PT, 200 * PT_PER_MM];
-const PAGE_MARGIN = 10;
-const CONTENT_LEFT_X = PAGE_MARGIN;
-const CONTENT_RIGHT_X = RECEIPT_WIDTH_PT - PAGE_MARGIN;
-const CONTENT_WIDTH = CONTENT_RIGHT_X - CONTENT_LEFT_X;
-const ITEM_COL_WIDTH = CONTENT_WIDTH * 0.46;
-const QTY_COL_WIDTH = CONTENT_WIDTH * 0.12;
-const PRICE_COL_WIDTH = CONTENT_WIDTH * 0.2;
-const TOTAL_COL_WIDTH = CONTENT_WIDTH * 0.22;
-const ITEM_COL_X = CONTENT_LEFT_X;
-const QTY_COL_X = ITEM_COL_X + ITEM_COL_WIDTH;
-const PRICE_COL_X = QTY_COL_X + QTY_COL_WIDTH;
-const TOTAL_COL_X = PRICE_COL_X + PRICE_COL_WIDTH;
 const SUMMARY_GAP = 6;
-const SUMMARY_LABEL_X = CONTENT_LEFT_X;
-const SUMMARY_LABEL_WIDTH = TOTAL_COL_X - SUMMARY_LABEL_X - SUMMARY_GAP;
-
-const LINE_HEIGHT_7 = 9;
-const LINE_HEIGHT_8 = 10;
-const LINE_HEIGHT_9 = 11;
-const LINE_HEIGHT_13 = 16;
-const LINE_HEIGHT_18 = 22;
 const MIN_PAGE_HEIGHT = 140;
 const SAFETY_BUFFER = 28;
+
+/** Where everything goes on a paper roll of this width. Narrow rolls get smaller margins and letters. */
+const layoutFor = (paperWidth: number) => {
+    const narrow = paperWidth < 80;
+    const pageWidth = paperWidth * PT_PER_MM;
+    const PAGE_MARGIN = narrow ? 6 : 10;
+    const CONTENT_LEFT_X = PAGE_MARGIN;
+    const CONTENT_RIGHT_X = pageWidth - PAGE_MARGIN;
+    const CONTENT_WIDTH = CONTENT_RIGHT_X - CONTENT_LEFT_X;
+    const [item, qty, price, total] = (narrow ? [0.4, 0.12, 0.23, 0.25] : [0.46, 0.12, 0.2, 0.22]).map((part) => part * CONTENT_WIDTH) as [number, number, number, number];
+    return {
+        pageWidth,
+        PAGE_MARGIN,
+        CONTENT_LEFT_X,
+        CONTENT_RIGHT_X,
+        CONTENT_WIDTH,
+        ITEM_COL_WIDTH: item,
+        QTY_COL_WIDTH: qty,
+        PRICE_COL_WIDTH: price,
+        TOTAL_COL_WIDTH: total,
+        ITEM_COL_X: CONTENT_LEFT_X,
+        QTY_COL_X: CONTENT_LEFT_X + item,
+        PRICE_COL_X: CONTENT_LEFT_X + item + qty,
+        TOTAL_COL_X: CONTENT_LEFT_X + item + qty + price,
+        LINE_SIZE: narrow ? 7 : 8,
+    };
+};
+type Layout = ReturnType<typeof layoutFor>;
+
 const BILL_QR_SIZE = 130;
-const BILL_PAYMENT_HEIGHT = BILL_QR_SIZE + 40;
+const LOGO_SIZE = 56;
 const BOLD_FONT_PATH = path.resolve(__dirname, '../../fonts/Roboto-Bold.ttf');
+
+const boldFont = () => (fs.existsSync(BOLD_FONT_PATH) ? BOLD_FONT_PATH : 'Helvetica-Bold');
 
 const formatPercentage = (value: number) => {
     if (Number.isInteger(value)) {
@@ -122,7 +135,7 @@ const drawRightAlignedSingleLineText = (
     text: string,
     rightX: number,
     y: number,
-    minX = CONTENT_LEFT_X
+    minX: number
 ) => {
     const textWidth = doc.widthOfString(text);
     const x = Math.max(minX, rightX - textWidth);
@@ -135,42 +148,6 @@ const receiptHeadings = (order: OrderWithItems) => [
     ...(order.orderType === 'TAKEAWAY' ? ['Takeaway'] : order.orderType === 'DELIVERY' ? ['Delivery'] : order.table ? [`Table ${order.table.label}`] : []),
 ];
 
-const estimateReceiptHeight = (order: OrderWithItems, titleSize = 13) => {
-    let height = 0;
-
-    height += titleSize >= 18 ? LINE_HEIGHT_18 : titleSize >= 13 ? LINE_HEIGHT_13 : LINE_HEIGHT_9;
-    height += 8; // spacing after title
-
-    height += receiptHeadings(order).length * (LINE_HEIGHT_18 * 2);
-    height += 20; // room for the subtotal and discount lines
-
-    let infoLines = 2 + Math.floor((order.orderNumbers?.length ?? 0) / 4); // Order numbers + Date
-    if (order.customerName) infoLines += 1;
-    if (order.customerPhone) infoLines += 1;
-    if (order.deliveryAddress) infoLines += Math.ceil(order.deliveryAddress.length / 25) + 1;
-    height += infoLines * LINE_HEIGHT_8 + 8;
-
-    height += 8; // separator + spacing
-
-    height += LINE_HEIGHT_8 + 6; // header + spacing
-    height += 6; // separator + spacing
-
-    order.orderItems.forEach((item) => {
-        height += LINE_HEIGHT_8 + 4;
-        if (item.menuItem.branchId !== order.branchId) {
-            height += LINE_HEIGHT_7 + 4;
-        }
-    });
-
-    height += 8; // separator + spacing
-    const hasDiscount = Number(order.discountAmount || 0) > 0;
-    height += (hasDiscount ? LINE_HEIGHT_8 * 2 + LINE_HEIGHT_9 : LINE_HEIGHT_9) + 10;
-    height += LINE_HEIGHT_8 + 12; // thank you
-    height += 8; // bottom padding
-
-    return Math.max(MIN_PAGE_HEIGHT, height + PAGE_MARGIN * 2 + SAFETY_BUFFER);
-};
-
 /** What a registered cafe has to show on its bills. */
 export interface BillTax {
     panNumber: string | null;
@@ -182,11 +159,34 @@ const renderReceiptSection = (
     doc: PDFKit.PDFDocument,
     order: OrderWithItems,
     title: string,
-    titleSize = 13,
+    layout: Layout,
+    look?: BillLook | null,
     tax?: BillTax | null
 ) => {
+    const {
+        CONTENT_LEFT_X, CONTENT_RIGHT_X, CONTENT_WIDTH, ITEM_COL_WIDTH, QTY_COL_WIDTH, PRICE_COL_WIDTH, TOTAL_COL_WIDTH,
+        ITEM_COL_X, QTY_COL_X, PRICE_COL_X, TOTAL_COL_X, LINE_SIZE,
+    } = layout;
+    const SUMMARY_LABEL_X = CONTENT_LEFT_X;
+    const centered = { width: CONTENT_WIDTH, align: 'center' } as const;
+    const showCustomer = look?.billShowCustomer ?? true;
     doc.x = CONTENT_LEFT_X;
-    doc.fontSize(titleSize).text(title, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH, align: 'center' });
+    if (look) {
+        if (look.logo) {
+            try {
+                doc.image(look.logo, CONTENT_LEFT_X + (CONTENT_WIDTH - LOGO_SIZE) / 2, doc.y, { fit: [LOGO_SIZE, LOGO_SIZE], align: 'center' });
+                doc.y += LOGO_SIZE + 4;
+            } catch {
+                // A damaged picture must not stop the bill.
+            }
+        }
+        doc.font(boldFont()).fontSize(13).text(look.billName, CONTENT_LEFT_X, doc.y, centered);
+        doc.font('Helvetica').fontSize(8);
+        if (look.billAddress) doc.text(look.billAddress, CONTENT_LEFT_X, doc.y + 2, centered);
+        if (look.billPhone) doc.text(`Phone: ${look.billPhone}`, CONTENT_LEFT_X, doc.y, centered);
+        doc.moveDown();
+    }
+    doc.fontSize(look ? 10 : 13).text(title, CONTENT_LEFT_X, doc.y, centered);
     doc.moveDown();
 
     receiptHeadings(order).forEach((heading) => {
@@ -198,10 +198,10 @@ const renderReceiptSection = (
     if (tax?.panNumber) doc.text(`${tax.vat === null ? 'PAN' : 'VAT'} No: ${tax.panNumber}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
     doc.text(order.orderNumbers ? `Orders: ${order.orderNumbers.map((number) => `#${number}`).join(', ')}` : `Order: #${receiptNumber(order)}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
     doc.text(`Date: ${order.createdAt.toLocaleString()}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
-    if (order.customerName) {
+    if (showCustomer && order.customerName) {
         doc.text(`Customer: ${order.customerName}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
     }
-    if (order.customerPhone) {
+    if (showCustomer && order.customerPhone) {
         doc.text(`Phone: ${order.customerPhone}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
     }
     if (order.deliveryAddress) {
@@ -212,7 +212,7 @@ const renderReceiptSection = (
     doc.moveTo(CONTENT_LEFT_X, doc.y).lineTo(CONTENT_RIGHT_X, doc.y).stroke();
     doc.moveDown();
 
-    doc.fontSize(8);
+    doc.fontSize(LINE_SIZE);
     const headerY = doc.y;
     doc.text('Item', ITEM_COL_X, headerY, { width: ITEM_COL_WIDTH });
     doc.text('Qty', QTY_COL_X, headerY, { width: QTY_COL_WIDTH, align: 'center' });
@@ -226,10 +226,13 @@ const renderReceiptSection = (
     order.orderItems.forEach((item) => {
         const itemTotal = Number(item.price) * item.quantity;
         const rowY = doc.y;
-        doc.text(formatReceiptItemName(item), ITEM_COL_X, rowY, { width: ITEM_COL_WIDTH });
+        doc.text(formatReceiptItemName(item), ITEM_COL_X, rowY, { width: ITEM_COL_WIDTH - 2 });
+        const nameEnd = doc.y;
         doc.text(item.quantity.toString(), QTY_COL_X, rowY, { width: QTY_COL_WIDTH, align: 'center' });
         doc.text(`${Number(item.price).toFixed(2)}`, PRICE_COL_X, rowY, { width: PRICE_COL_WIDTH, align: 'right' });
         doc.text(`${itemTotal.toFixed(2)}`, TOTAL_COL_X, rowY, { width: TOTAL_COL_WIDTH, align: 'right' });
+        // A long name takes more lines than its price.
+        doc.y = Math.max(doc.y, nameEnd);
         doc.moveDown(0.5);
 
         if (item.menuItem.branchId !== order.branchId) {
@@ -237,7 +240,7 @@ const renderReceiptSection = (
             const noteText = `From branch: ${sourceBranchName}`;
             doc.fontSize(7);
             doc.text(noteText, ITEM_COL_X, doc.y, { width: ITEM_COL_WIDTH });
-            doc.fontSize(8);
+            doc.fontSize(LINE_SIZE);
             doc.moveDown(0.4);
         }
     });
@@ -245,11 +248,14 @@ const renderReceiptSection = (
     doc.moveTo(CONTENT_LEFT_X, doc.y).lineTo(CONTENT_RIGHT_X, doc.y).stroke();
     doc.moveDown();
 
-    const boldFont = fs.existsSync(BOLD_FONT_PATH) ? BOLD_FONT_PATH : 'Helvetica-Bold';
     const subtotalAmount = Number(order.subtotalAmount || order.totalAmount || 0);
-    const discountAmount = Number(order.discountAmount || 0);
+    const rewardAmount = Number(order.rewardAmount || 0);
+    const discountAmount = Math.round((Number(order.discountAmount || 0) - rewardAmount) * 100) / 100;
     const discountPercentage = Number(order.discountPercentage || 0);
-    const hasDiscount = discountAmount > 0;
+    const reductions: [string, number][] = [];
+    if (discountAmount > 0) reductions.push([discountPercentage > 0 ? `Discount (${formatPercentage(discountPercentage)}%):` : 'Discount:', discountAmount]);
+    if (rewardAmount > 0) reductions.push(['Stamp card reward:', rewardAmount]);
+    const hasDiscount = reductions.length > 0;
 
     doc.font('Helvetica').fontSize(8);
 
@@ -258,23 +264,19 @@ const renderReceiptSection = (
         drawRightAlignedSingleLineText(doc, 'Subtotal:', TOTAL_COL_X - SUMMARY_GAP, subtotalY, SUMMARY_LABEL_X);
         drawRightAlignedSingleLineText(doc, `${subtotalAmount.toFixed(2)}`, CONTENT_RIGHT_X, subtotalY, TOTAL_COL_X);
 
-        doc.moveDown(1.3);
-        const discountY = doc.y;
-        drawRightAlignedSingleLineText(
-            doc,
-            discountPercentage > 0 ? `Discount (${formatPercentage(discountPercentage)}%):` : 'Discount:',
-            TOTAL_COL_X - SUMMARY_GAP,
-            discountY,
-            SUMMARY_LABEL_X
-        );
-        drawRightAlignedSingleLineText(doc, `- ${discountAmount.toFixed(2)}`, CONTENT_RIGHT_X, discountY, TOTAL_COL_X);
+        for (const [label, amount] of reductions) {
+            doc.moveDown(1.3);
+            const y = doc.y;
+            drawRightAlignedSingleLineText(doc, label, TOTAL_COL_X - SUMMARY_GAP, y, SUMMARY_LABEL_X);
+            drawRightAlignedSingleLineText(doc, `- ${amount.toFixed(2)}`, CONTENT_RIGHT_X, y, TOTAL_COL_X);
+        }
 
         doc.moveDown(1.5);
     }
 
     doc.fontSize(9);
     const totalY = doc.y;
-    doc.font(boldFont);
+    doc.font(boldFont());
     drawRightAlignedSingleLineText(doc, hasDiscount ? 'Net Total:' : 'Total:', TOTAL_COL_X - SUMMARY_GAP, totalY, SUMMARY_LABEL_X);
     drawRightAlignedSingleLineText(doc, `${Number(order.totalAmount || 0).toFixed(2)}`, CONTENT_RIGHT_X, totalY, TOTAL_COL_X);
 
@@ -291,33 +293,37 @@ const renderReceiptSection = (
 
     doc.moveDown(tax && tax.vat !== null ? 1 : 2);
     doc.font('Helvetica');
-    doc.fontSize(8).text('Thank you for your order!', CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH, align: 'center' });
+    doc.fontSize(8).text(look?.billFooter ?? 'Thank you for your order!', CONTENT_LEFT_X, doc.y, centered);
 };
 
-export async function generateKOT(order: OrderWithItems): Promise<Buffer> {
-    return new Promise((resolve, reject) => {
-        const doc = new PDFDocument({
-            size: [RECEIPT_WIDTH_PT, estimateReceiptHeight(order, 13)],
-            margin: PAGE_MARGIN,
-        });
+/** Draws the same thing on each copy, on paper exactly as long as it needs. */
+const print = (layout: Layout, copies: number, draw: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> =>
+    new Promise((resolve, reject) => {
+        const trial = new PDFDocument({ size: [layout.pageWidth, 14_000], margin: layout.PAGE_MARGIN });
+        draw(trial);
+        const size: [number, number] = [layout.pageWidth, Math.max(MIN_PAGE_HEIGHT, trial.y + layout.PAGE_MARGIN + SAFETY_BUFFER)];
+        trial.end();
+
+        const doc = new PDFDocument({ size, margin: layout.PAGE_MARGIN, autoFirstPage: false });
         const buffers: Buffer[] = [];
-// doc.registerFont('Regular', 'fonts/Roboto-Regular.ttf');
-// doc.registerFont('Bold', '');
         doc.on('data', buffers.push.bind(buffers));
-        doc.on('end', () => {
-            const pdfBuffer = Buffer.concat(buffers);
-            resolve(pdfBuffer);
-        });
+        doc.on('end', () => resolve(Buffer.concat(buffers)));
         doc.on('error', reject);
-
-        renderReceiptSection(doc, order, 'KOT');
-
+        for (let copy = 0; copy < copies; copy++) {
+            doc.addPage({ size, margin: layout.PAGE_MARGIN });
+            doc.font('Helvetica');
+            draw(doc);
+        }
         doc.end();
     });
+
+export async function generateKOT(order: OrderWithItems): Promise<Buffer> {
+    const layout = layoutFor(80);
+    return print(layout, 1, (doc) => renderReceiptSection(doc, order, 'KOT', layout));
 }
 
 /** On the bill: PAID, or a QR that opens the customer's wallet app with the amount filled in. */
-const renderPayment = (doc: PDFKit.PDFDocument, order: OrderWithItems, qr: Buffer | null) => {
+const renderPayment = (doc: PDFKit.PDFDocument, order: OrderWithItems, qr: Buffer | null, { CONTENT_LEFT_X, CONTENT_WIDTH }: Layout) => {
     if (!order.paidAt && !qr) return;
     const line = { width: CONTENT_WIDTH, align: 'center' } as const;
     doc.moveDown(1);
@@ -331,28 +337,13 @@ const renderPayment = (doc: PDFKit.PDFDocument, order: OrderWithItems, qr: Buffe
     doc.fontSize(8).text('eSewa, Khalti or bank app', CONTENT_LEFT_X, top + BILL_QR_SIZE + 2, line);
 };
 
-export async function generateBill(order: OrderWithItems, tax?: BillTax | null): Promise<Buffer> {
-    const qrText = orderQrText({ ...order, branch: order.branch ?? null });
+/** `look` is how the branch wants its bills; without it the bill is plain and 80 mm wide. */
+export async function generateBill(order: OrderWithItems, tax?: BillTax | null, look?: BillLook | null): Promise<Buffer> {
+    const qrText = look?.billShowQr === false ? null : orderQrText({ ...order, branch: order.branch ?? null });
     const qr = qrText ? await qrPng(qrText) : null;
-    const paymentHeight = qr ? BILL_PAYMENT_HEIGHT : order.paidAt ? 40 : 0;
-
-    return new Promise((resolve, reject) => {
-        const doc = new PDFDocument({
-            size: [RECEIPT_WIDTH_PT, estimateReceiptHeight(order, 13) + paymentHeight + (tax ? 55 : 0)],
-            margin: PAGE_MARGIN,
-        });
-        const buffers: Buffer[] = [];
-
-        doc.on('data', buffers.push.bind(buffers));
-        doc.on('end', () => {
-            const pdfBuffer = Buffer.concat(buffers);
-            resolve(pdfBuffer);
-        });
-        doc.on('error', reject);
-
-        renderReceiptSection(doc, order, 'BILL', 13, tax);
-        renderPayment(doc, order, qr);
-
-        doc.end();
+    const layout = layoutFor(look?.paperWidth ?? 80);
+    return print(layout, look?.billCopies ?? 1, (doc) => {
+        renderReceiptSection(doc, order, 'BILL', layout, look, tax);
+        renderPayment(doc, order, qr, layout);
     });
 }

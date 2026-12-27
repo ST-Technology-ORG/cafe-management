@@ -1,6 +1,7 @@
 import prisma from '../../config/database';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { permissionChanges, permissionsOf } from '../../utils/permissions';
 
 // JWT secrets must be configured explicitly. A hard-coded fallback would mean
 // every deployment signs tokens with a publicly known key, allowing forgery.
@@ -156,12 +157,14 @@ export class AuthService {
                     email: true,
                     role: true,
                     refreshToken: true,
+                    isActive: true,
                     tenantId: true,
                     branches: true,
                 }
             });
 
-            if (!user || !user.refreshToken) {
+            // Someone removed from the staff list must not stay signed in.
+            if (!user || !user.isActive || !user.refreshToken) {
                 throw new Error('Access Denied');
             }
 
@@ -251,6 +254,7 @@ export class AuthService {
             branches: branches,
             tenantId: user.tenantId,
             cafeName: user.tenant.name,
+            permissions: permissionsOf(user.role, await permissionChanges(user.tenantId)),
             createdAt: user.createdAt,
             updatedAt: user.updatedAt,
         };
