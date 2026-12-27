@@ -6,6 +6,9 @@ import { UnitConversion } from '../../utils/units';
  * included, because only the branch knows what it actually has.
  */
 
+/** Where the starter photos are served. Under /uploads, so clients load them like any uploaded photo. */
+export const STARTER_IMAGES_PATH = '/uploads/starter-menu';
+
 type Ingredient = [name: string, unit: string, unitCost: number];
 type Dish = [name: string, price: number, description: string];
 
@@ -354,6 +357,10 @@ export const STARTER_INVENTORY = Object.entries(INGREDIENTS).flatMap(([category,
     }))
 );
 
+/** Photos live in be/assets/starter-menu, named after the dish: "Coke / Fanta / Sprite" is coke-fanta-sprite.jpg. */
+const dishImage = (name: string) =>
+    `${STARTER_IMAGES_PATH}/${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`;
+
 export const STARTER_MENU = Object.entries(DISHES).flatMap(([category, rows]) =>
-    rows.map(([name, price, description]) => ({ name, category, price, description }))
+    rows.map(([name, price, description]) => ({ name, category, price, description, imageUrl: dishImage(name) }))
 );

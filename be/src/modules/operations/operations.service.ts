@@ -431,7 +431,11 @@ export class OperationsService {
                 }
 
                 const visible = { tenantId, OR: [{ branchId }, { sharedBranchIds: { has: branchId } }] };
-                const dishes = missing(STARTER_MENU, await tx.menuItem.findMany({ where: visible, select: { name: true } }));
+                const existing = await tx.menuItem.findMany({
+                    where: visible,
+                    select: { id: true, name: true, imageUrl: true, branchId: true },
+                });
+                const dishes = missing(STARTER_MENU, existing);
                 if (menuLimit !== null && menuLimit !== undefined) {
                     const room = Math.max(menuLimit - (await tx.menuItem.count({ where: { tenantId } })), 0);
                     if (dishes.length > room)
@@ -445,7 +449,20 @@ export class OperationsService {
                 );
                 await tx.category.createMany({ data: categories.map((category) => ({ ...category, ...owner })) });
                 await tx.menuItem.createMany({ data: dishes.map((dish) => ({ ...dish, ...owner })) });
-                return { added: dishes.length };
+
+                // This branch's dishes without a photo get the starter one. A photo the owner chose is never replaced.
+                const photos = new Map(STARTER_MENU.map((dish) => [key(dish.name), dish.imageUrl]));
+                const bare = existing.flatMap((row) => {
+                    const imageUrl = photos.get(key(row.name));
+                    return imageUrl && !row.imageUrl && row.branchId === branchId ? [{ id: row.id, imageUrl }] : [];
+                });
+                if (bare.length)
+                    await tx.$executeRaw`
+                        UPDATE "MenuItem" AS item
+                        SET "imageUrl" = fill."imageUrl", "updatedAt" = ${new Date()}
+                        FROM jsonb_to_recordset(${JSON.stringify(bare)}::jsonb) AS fill(id text, "imageUrl" text)
+                        WHERE item."id" = fill.id AND item."tenantId" = ${tenantId}`;
+                return { added: dishes.length, imagesAdded: bare.length };
             },
             { maxWait: 10_000, timeout: 20_000 }
         );

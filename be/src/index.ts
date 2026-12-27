@@ -12,6 +12,7 @@ import orderRoutes from './modules/order/order.routes';
 import staffRoutes from './modules/staff/staff.routes';
 import voiceRoutes from './modules/voice/voice.routes';
 import operationsRoutes from './modules/operations/operations.routes';
+import { STARTER_IMAGES_PATH } from './modules/operations/starter-catalog';
 import accountingRoutes from './modules/accounting/accounting.routes';
 
 dotenv.config();
@@ -67,6 +68,8 @@ app.use(
 );
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+// Starter photos ship with the app, because the uploads folder is a volume in production.
+app.use(STARTER_IMAGES_PATH, express.static(path.resolve(process.cwd(), 'assets/starter-menu'), { maxAge: '7d' }));
 app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
 // Health check

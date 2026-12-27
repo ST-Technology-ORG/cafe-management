@@ -257,7 +257,7 @@ export default function MenuPage() {
             <PageHeader title="Menu items" description="Everything customers can order, with prices and availability.">
                 <StarterDataButton
                     label="Add starter menu"
-                    message="This adds common Nepali cafe dishes and their categories to this branch. Dishes you already have are skipped. Prices are estimates and customers can see and order these dishes straight away, so check the prices afterwards."
+                    message="This adds common Nepali cafe dishes and their categories to this branch. Dishes you already have are kept as they are, and only get a photo if they have none. Prices are estimates and customers can see and order these dishes straight away, so check the prices afterwards."
                     disabled={!currentBranchId}
                     onConfirm={handleAddStarterMenu}
                 />
