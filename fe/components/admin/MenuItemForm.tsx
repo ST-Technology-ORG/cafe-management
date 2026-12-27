@@ -13,12 +13,14 @@ import { branchService } from '@/lib/api/branch-service';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { categoryService } from '@/lib/api/category-service';
 import { cn } from '@/lib/utils/cn';
+import { formatRs } from '@/lib/utils/currency';
 import { formatBranchLabel } from '@/lib/utils/format';
 
 const menuItemSchema = z.object({
     name: z.string().min(2, 'Name must be at least 2 characters'),
     description: z.string().optional(),
     price: z.number({ error: 'Enter a price' }).positive('Price must be greater than 0'),
+    discountPercentage: z.number({ error: 'Enter 0 for no discount' }).min(0, 'Discount cannot be negative').lt(100, 'Discount must be less than 100'),
     category: z.string().min(1, 'Category is required'),
     branchId: z.string().min(1, 'Branch is required'),
     available: z.boolean(),
@@ -59,7 +61,7 @@ const createToppingRowFromItem = (topping: MenuItem): ToppingDraftRow => ({
     id: `existing-${topping.id}`,
     toppingId: topping.id,
     name: topping.name || '',
-    price: topping.price ? String(topping.price) : '',
+    price: topping.regularPrice ? String(topping.regularPrice) : '',
 });
 
 interface SanitizedToppingsPayload {
@@ -121,7 +123,8 @@ export default function MenuItemForm({
         defaultValues: {
             name: initialData?.name || '',
             description: initialData?.description || '',
-            price: initialData?.price,
+            price: initialData?.regularPrice,
+            discountPercentage: initialData?.discountPercentage ?? 0,
             category: initialData?.category || '',
             branchId: initialBranchId,
             available: initialData?.available ?? true,
@@ -130,6 +133,7 @@ export default function MenuItemForm({
 
     const selectedBranchId = watch('branchId');
     const selectedCategory = watch('category');
+    const [price, discount] = watch(['price', 'discountPercentage']);
     const previousBranchIdRef = useRef<string | null>(initialBranchId || null);
     const shareableBranches = selectedBranchId
         ? branches.filter((branch) => branch.id !== selectedBranchId)
@@ -143,7 +147,8 @@ export default function MenuItemForm({
         reset({
             name: initialData.name || '',
             description: initialData.description || '',
-            price: initialData.price || 0,
+            price: initialData.regularPrice || 0,
+            discountPercentage: initialData.discountPercentage,
             category: initialData.category || '',
             branchId: initialData.branchId || initialData.branch?.id || lockedBranchId || '',
             available: initialData.available ?? true,
@@ -467,6 +472,23 @@ export default function MenuItemForm({
                         error={errors.price?.message}
                         placeholder="0.00"
                     />
+
+                    <div>
+                        <Input
+                            label="Discount (%)"
+                            floatingLabel={!isLightTheme}
+                            labelClassName={labelClassName}
+                            className={cn(inputClassName, 'no-number-spinner')}
+                            type="number"
+                            step="0.01"
+                            {...register('discountPercentage', { valueAsNumber: true })}
+                            error={errors.discountPercentage?.message}
+                            placeholder="0"
+                        />
+                        {price > 0 && discount > 0 && discount < 100 && (
+                            <p className="mt-1.5 text-sm font-medium text-[#15703f]">Customers pay {formatRs(Math.round(price * (100 - discount)) / 100)}</p>
+                        )}
+                    </div>
 
                     <div className="w-full">
                         <Select

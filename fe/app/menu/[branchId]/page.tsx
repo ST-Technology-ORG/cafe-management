@@ -1,5 +1,7 @@
 'use client';
 
+import { formatRs } from '@/lib/utils/currency';
+import OldPrice from '@/components/menu/OldPrice';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import { useParams, useSearchParams } from 'next/navigation';
@@ -360,7 +362,7 @@ function PublicMenuPageContent() {
                                                 {description ? (
                                                     <p className="mt-0.5 line-clamp-1 text-[11px] text-gray-600 sm:mt-1 sm:line-clamp-2 sm:text-xs">{description}</p>
                                                 ) : null}
-                                                <div className="mt-1 text-xs text-gray-800 sm:mt-2 sm:text-sm">Rs. {item.price.toFixed(0)}</div>
+                                                <div className="mt-1 text-xs text-gray-800 sm:mt-2 sm:text-sm">{formatRs(item.price)}<OldPrice item={item} /></div>
                                             </div>
 
                                             <div className="flex w-[4.25rem] shrink-0 flex-col items-center sm:w-20">
@@ -617,14 +619,14 @@ function LiveOrdersSection({ branchId }: { branchId: string }) {
                                         </span>
                                     )}
                                 </span>
-                                <span className="text-gray-900">Rs. {((item.price || 0) * item.quantity).toFixed(0)}</span>
+                                <span className="text-gray-900">{formatRs((item.price || 0) * item.quantity)}</span>
                             </div>
                         ))}
                     </div>
 
                     <div className="flex justify-between items-center mt-4 pt-3 border-t border-gray-50">
                         <span className="text-sm font-semibold text-gray-900">Total</span>
-                        <span className="text-base font-bold text-gray-900">Rs. {order.totalAmount.toFixed(0)}</span>
+                        <span className="text-base font-bold text-gray-900">{formatRs(order.totalAmount)}</span>
                     </div>
                 </div>
             ))}

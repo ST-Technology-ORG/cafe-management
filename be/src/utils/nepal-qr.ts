@@ -104,11 +104,14 @@ type PayableOrder = {
     paidAt: Date | null;
     branch?: { paymentQr: string | null } | null;
     table?: { label: string } | null;
+    orderNumbers?: string[];
 };
 
 /** What the payer sees as the remark, so staff can match the money to the order. */
-export const orderRemark = (order: Pick<PayableOrder, 'id' | 'tokenNumber' | 'table'>) =>
-    [`Order ${order.tokenNumber ?? order.id.slice(-6).toUpperCase()}`, order.table && `Table ${order.table.label}`]
+export const orderRemark = (order: Pick<PayableOrder, 'id' | 'tokenNumber' | 'table' | 'orderNumbers'>) =>
+    order.orderNumbers && order.table
+        ? `Table ${order.table.label}`
+        :     [`Order ${order.tokenNumber ?? order.id.slice(-6).toUpperCase()}`, order.table && `Table ${order.table.label}`]
         .filter(Boolean)
         .join(' ');
 

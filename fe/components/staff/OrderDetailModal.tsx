@@ -1,9 +1,11 @@
 'use client';
 
+import { printKot } from '@/lib/utils/print-kot';
 import { orderNumber } from '@/lib/utils/order-number';
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { Order, OrderStatus, OrderType } from '@/lib/types';
+import { orderTypeLabel } from '@/lib/utils/order-helpers';
 import { orderService } from '@/lib/api/order-service';
 import CollectPayment from '@/components/payments/CollectPayment';
 import { paymentLabel } from '@/lib/utils/payment-methods';
@@ -123,23 +125,8 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
         }
     };
 
-    const handleGenerateKOT = async () => {
-        if (!order) return;
-        try {
-            const blob = await orderService.generateKOT(order.id);
-            orderService.downloadPDF(blob, `KOT-${orderNumber(order)}.pdf`);
-            setToast({
-                message: 'KOT generated successfully',
-                type: 'success',
-                isVisible: true,
-            });
-        } catch {
-            setToast({
-                message: 'Failed to generate KOT',
-                type: 'error',
-                isVisible: true,
-            });
-        }
+    const handleGenerateKOT = () => {
+        if (order) printKot(order);
     };
 
     const handleGenerateBill = async () => {
@@ -158,6 +145,23 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
                 type: 'error',
                 isVisible: true,
             });
+        }
+    };
+
+    const handleShare = async () => {
+        if (!order) return;
+        const text = `Order #${orderNumber(order)}, ${order.customerName || 'Guest'}, Rs. ${order.totalAmount.toFixed(2)}`;
+        try {
+            if (navigator.share) {
+                await navigator.share({ title: `Order #${orderNumber(order)}`, text });
+            } else {
+                await navigator.clipboard.writeText(text);
+                setToast({ message: 'Order summary copied', type: 'success', isVisible: true });
+            }
+        } catch (error) {
+            // Closing the share sheet is not a failure.
+            if (error instanceof DOMException && error.name === 'AbortError') return;
+            setToast({ message: 'Sharing is not available on this device', type: 'error', isVisible: true });
         }
     };
 
@@ -189,8 +193,8 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
                         <div className="flex justify-between items-start mb-2">
                             <div>
                                 <h3 className="mb-1 text-2xl font-bold text-gray-900">
-                                    {order.orderType === OrderType.TAKEAWAY
-                                        ? 'Takeaway (no token)'
+                                    {order.orderType && order.orderType !== OrderType.DINE_IN
+                                        ? `${orderTypeLabel(order.orderType)} (no token)`
                                         : order.table
                                             ? `Table ${order.table.label}`
                                             : `Token: ${order.tokenNumber ?? 'N/A'}`}
@@ -199,7 +203,7 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
                                     {format(new Date(order.createdAt), 'PPpp')}
                                 </p>
                                 <p className="mt-1 text-xs text-gray-500">
-                                    Order type: {order.orderType === OrderType.TAKEAWAY ? 'Takeaway' : 'Dine-in'}
+                                    Order type: {orderTypeLabel(order.orderType)}{order.guestCount ? `, ${order.guestCount} ${order.guestCount === 1 ? 'guest' : 'guests'}` : ''}
                                 </p>
                             </div>
                             <Badge variant={
@@ -319,7 +323,7 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
                                 </div>
                             )}
 
-                            <div className="grid grid-cols-2 gap-3 border-t border-gray-200 pt-2">
+                            <div className="grid grid-cols-2 gap-3 border-t sm:grid-cols-3 border-gray-200 pt-2">
                                 <Button variant="outline" size="sm" onClick={handleGenerateKOT} className="border-gray-300 text-gray-900">
                                     <DocumentIcon className="mr-2 h-4 w-4" />
                                     Generate KOT
@@ -328,6 +332,7 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
                                     <ReceiptIcon className="mr-2 h-4 w-4" />
                                     Generate Bill
                                 </Button>
+                                <Button variant="outline" size="sm" onClick={() => void handleShare()} className="border-gray-300 text-gray-900">Share</Button>
                             </div>
                         </div>
                     </div>

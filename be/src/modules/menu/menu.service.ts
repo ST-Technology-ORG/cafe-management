@@ -15,6 +15,7 @@ type MenuWriteData = {
     name: string;
     description?: string;
     price: number;
+    discountPercentage?: number;
     category?: string;
     imageUrl?: string;
     branchId: string;
@@ -29,6 +30,7 @@ type MenuUpdateData = {
     name?: string;
     description?: string;
     price?: number;
+    discountPercentage?: number;
     category?: string;
     imageUrl?: string;
     isAvailable?: boolean;
@@ -79,6 +81,14 @@ const TOPPING_CATEGORY_ALIASES = [
     'extras',
 ];
 
+/** What a customer pays for one, after the owner's discount on the dish. */
+export const salePrice = (item: { price: unknown; discountPercentage: unknown }) =>
+    Math.round((Number(item.price) * (1 - Number(item.discountPercentage) / 100) + Number.EPSILON) * 100) / 100;
+
+const checkDiscount = (value?: number) => {
+    if (value !== undefined && !(value >= 0 && value < 100)) throw new Error('Discount must be from 0 to less than 100');
+};
+
 export class MenuService {
     static async createMenuItem(
         data: MenuWriteData,
@@ -92,6 +102,7 @@ export class MenuService {
         if (!Number.isFinite(data.price) || data.price <= 0) {
             throw new Error('Price must be greater than 0');
         }
+        checkDiscount(data.discountPercentage);
 
         if (!branch || !branch.isActive) {
             throw new Error('Branch not found for this tenant');
@@ -142,6 +153,7 @@ export class MenuService {
                     name: data.name,
                     description: data.description,
                     price: data.price,
+                    discountPercentage: data.discountPercentage,
                     category: categoryName,
                     imageUrl: data.imageUrl,
                     branchId: data.branchId,
@@ -317,6 +329,7 @@ export class MenuService {
         if (data.price !== undefined && (!Number.isFinite(data.price) || data.price <= 0)) {
             throw new Error('Price must be greater than 0');
         }
+        checkDiscount(data.discountPercentage);
 
         const sharedBranchIds = data.sharedBranchIds !== undefined
             ? await resolveSharedBranchIds({

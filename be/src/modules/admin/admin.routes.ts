@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { AdminController } from './admin.controller';
+import { getDashboard } from './dashboard.controller';
 import { authenticate } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
 import { uploadEmployeeImage, uploadBranchImage } from '../../middleware/upload';
@@ -15,6 +16,8 @@ router.get(
     requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'),
     AdminController.getReportOverview
 );
+
+router.get('/reports/dashboard', requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'), getDashboard);
 
 // Employee Management
 router.post(

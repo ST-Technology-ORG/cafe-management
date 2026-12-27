@@ -25,6 +25,11 @@ router.put('/orders/:id/payment', StaffController.recordPayment);
 router.delete('/orders/:id/payment', requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'), StaffController.undoPayment);
 router.post('/payment-qr', StaffController.createPaymentQr);
 
+// One bill for several orders: what a table owes, taking the payment, and printing it
+router.get('/orders/:id/bill-orders', StaffController.getBillOrders);
+router.post('/bills/payment', StaffController.payBill);
+router.post('/bills/print', StaffController.printBill);
+
 // Complete an order
 router.put('/orders/:id/complete', StaffController.completeOrder);
 

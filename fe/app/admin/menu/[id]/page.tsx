@@ -65,6 +65,7 @@ export default function EditMenuItemPage() {
                 name: data.name,
                 description: data.description,
                 price: data.price,
+                discountPercentage: data.discountPercentage,
                 category: data.category,
                 branchId: data.branchId,
                 imageFile: data.imageFile || null,

@@ -29,6 +29,7 @@ export default function NewMenuItemPage() {
                 name: data.name,
                 description: data.description,
                 price: data.price,
+                discountPercentage: data.discountPercentage,
                 category: data.category,
                 branchId: data.branchId,
                 imageFile: data.imageFile || null,

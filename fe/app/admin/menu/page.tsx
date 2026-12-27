@@ -1,4 +1,5 @@
 'use client';
+import OldPrice from '@/components/menu/OldPrice';
 import { logger } from '@/lib/utils/logger';
 
 import { PageHeader } from '@/components/operations/ui';
@@ -334,7 +335,7 @@ export default function MenuPage() {
                                         </span>
                                     </div>
                                 )}
-                                <p className="mt-1 text-sm font-semibold text-brand-700">Rs. {Number(item.price).toFixed(2)}</p>
+                                <p className="mt-1 text-sm font-semibold text-brand-700">Rs. {Number(item.price).toFixed(2)}<OldPrice item={item} /></p>
                                 {item.available && disabledBranchLabels.length > 0 && (
                                     <p className="mt-2 text-xs leading-relaxed text-[#5b6472]">
                                         Disabled in: {disabledBranchLabels.join(', ')}

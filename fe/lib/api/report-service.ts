@@ -1,10 +1,44 @@
 import apiClient from './api-client';
-import { OrderStatus, ReportOverview } from '../types';
+import { OrderStatus, OrderType, ReportOverview, TopItemReport } from '../types';
 
 interface ReportFilters {
     branchId?: string;
     startDate?: string;
     endDate?: string;
+}
+
+/** Amounts are plain numbers in rupees; days and hours are Nepal time. */
+export interface Dashboard {
+    from: string;
+    to: string;
+    totals: Record<'sales' | 'orders' | 'completed' | 'cancelled' | 'averageOrder' | 'cancelledValue' | 'discounts' | 'unpaid' | 'itemRevenue', number>;
+    previous: Record<'sales' | 'orders' | 'averageOrder' | 'guests', number>;
+    byDay: { date: string; sales: number; orders: number; spent: number }[];
+    byHour: { hour: number; sales: number; orders: number; guests: number }[];
+    byType: { type: OrderType; sales: number; orders: number }[];
+    topItems: TopItemReport[];
+    topStaff: { id: string; name: string; orders: number; sales: number }[];
+    topCustomers: { id: string; name: string; phone: string; orders: number; sales: number }[];
+    guests: { total: number; counted: number; dineInOrders: number; now: { orders: number; guests: number }; bookings: number; bookedGuests: number };
+    live: Partial<Record<OrderStatus, number>>;
+    finance: {
+        received: number;
+        byMethod: { method: string; orders: number; amount: number }[];
+        purchases: number;
+        expenses: number;
+        byCategory: { category: string; amount: number }[];
+        left: number;
+        transactions: { id: string; at: string; type: 'Payment' | 'Purchase' | 'Expense'; party: string; detail: string; method: string | null; amount: number }[];
+    };
+    inventory: {
+        items: number;
+        value: number;
+        out: number;
+        lowCount: number;
+        low: { id: string; name: string; unit: string; quantity: number; reorderLevel: number }[];
+        byCategory: { category: string; items: number; value: number }[];
+        purchases: { id: string; name: string; unit: string; quantity: number; supplier: string; at: string; amount: number }[];
+    };
 }
 
 const normalizeNumber = (value: unknown) => Number(value ?? 0);
@@ -29,6 +63,11 @@ const normalizeStatusBreakdown = (statusBreakdown: ReportOverview['statusBreakdo
 };
 
 export const reportService = {
+    /** `from` and `to` are days like 2026-12-28, both included. */
+    async getDashboard(params: { branchId?: string; from: string; to: string }): Promise<Dashboard> {
+        return (await apiClient.get<Dashboard>('/admin/reports/dashboard', { params })).data;
+    },
+
     async getOverview(filters?: ReportFilters): Promise<ReportOverview> {
         const params = new URLSearchParams();
 

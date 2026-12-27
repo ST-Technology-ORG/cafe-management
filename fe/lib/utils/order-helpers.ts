@@ -1,4 +1,4 @@
-import { OrderStatus } from '../types';
+import { Order, OrderStatus, OrderType } from '../types';
 
 export function getOrderStatusColor(status: OrderStatus): string {
     switch (status) {
@@ -50,3 +50,20 @@ export function getNextOrderStatus(currentStatus: OrderStatus): OrderStatus | nu
 export function canUpdateOrderStatus(currentStatus: OrderStatus): boolean {
     return currentStatus !== OrderStatus.COMPLETED && currentStatus !== OrderStatus.CANCELLED;
 }
+
+export const ORDER_TYPE_LABELS: Record<OrderType, string> = {
+    [OrderType.DINE_IN]: 'Dine-in',
+    [OrderType.DELIVERY]: 'Delivery',
+    [OrderType.TAKEAWAY]: 'Takeaway',
+};
+export const orderTypeLabel = (type?: OrderType) => ORDER_TYPE_LABELS[type ?? OrderType.DINE_IN];
+
+/** Where the order goes: "Table 4", "Delivery", "Takeaway" or "Dine-in". */
+export const orderPlace = (order: Pick<Order, 'table' | 'orderType'>) => (order.table ? `Table ${order.table.label}` : orderTypeLabel(order.orderType));
+
+/** The one step that comes next for an open order, and what to call it on a button. */
+export const NEXT_STEP: Partial<Record<OrderStatus, { status: OrderStatus; action: string }>> = {
+    [OrderStatus.PENDING]: { status: OrderStatus.PREPARING, action: 'Start cooking' },
+    [OrderStatus.PREPARING]: { status: OrderStatus.READY, action: 'Mark ready' },
+    [OrderStatus.READY]: { status: OrderStatus.COMPLETED, action: 'Mark served' },
+};

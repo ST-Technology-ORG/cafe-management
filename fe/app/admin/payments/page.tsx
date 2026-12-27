@@ -39,7 +39,7 @@ export default function PaymentsPage() {
         setUndoing(order.id);
         try {
             await paymentService.undo(order.id);
-            toast.success(`Order #${orderNumber(order)} is back in Collect payment`);
+            toast.success(`Order #${orderNumber(order)} is back in the bills to pay`);
         } catch (error) {
             toast.error(errorMessage(error, 'Could not undo this payment'));
         }
@@ -53,7 +53,7 @@ export default function PaymentsPage() {
     return (
         <div>
             <PageHeader title="Payments" description="Money staff confirmed as received.">
-                <Link href="/staff/payments" className="text-sm font-medium text-brand-600">Orders not paid yet</Link>
+                <Link href="/staff/orders?view=tables" className="text-sm font-medium text-brand-600">Orders not paid yet</Link>
                 <select value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label="Period" className="h-10 rounded-lg border px-3 text-sm">
                     {RANGES.map((range) => <option key={range.days} value={range.days}>{range.label}</option>)}
                 </select>

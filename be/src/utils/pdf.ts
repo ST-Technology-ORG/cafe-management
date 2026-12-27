@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import PDFDocument from 'pdfkit';
-import { Order, OrderItem, MenuItem, Branch } from '@prisma/client';
+import { Order, OrderItem, MenuItem, Branch, Prisma } from '@prisma/client';
 import { orderQrText, qrPng } from './nepal-qr';
 
 export type OrderWithItems = Order & {
@@ -10,6 +10,40 @@ export type OrderWithItems = Order & {
     orderItems: (OrderItem & {
         menuItem: MenuItem & { branch?: Branch | null };
     })[];
+    /** Numbers of the orders on a bill made from several. */
+    orderNumbers?: string[];
+};
+
+const receiptNumber = (order: Pick<Order, 'id' | 'tokenNumber'>) => String(order.tokenNumber ?? order.id.slice(-6).toUpperCase());
+
+/** Several orders as one, so a table gets a single bill. The same dish at the same price is one line. */
+export const joinOrders = (orders: OrderWithItems[]): OrderWithItems => {
+    const [first] = orders;
+    if (!first || orders.length === 1) return first!;
+    const sum = (pick: (order: OrderWithItems) => unknown) => new Prisma.Decimal(orders.reduce((total, order) => total + Math.round(Number(pick(order)) * 100), 0)).div(100);
+    const lines = new Map<string, OrderWithItems['orderItems'][number]>();
+    orders.flatMap((order) => order.orderItems).forEach((item) => {
+        const key = `${item.menuItemId}:${item.price}`;
+        const line = lines.get(key);
+        lines.set(key, line ? { ...line, quantity: line.quantity + item.quantity } : item);
+    });
+    const subtotalAmount = sum((order) => order.subtotalAmount);
+    const discountAmount = sum((order) => order.discountAmount);
+    const rates = new Set(orders.map((order) => Number(order.discountPercentage)));
+    return {
+        ...first,
+        tokenNumber: null,
+        orderNumbers: orders.map(receiptNumber),
+        customerName: orders.find((order) => order.customerName)?.customerName ?? null,
+        customerPhone: orders.find((order) => order.customerPhone)?.customerPhone ?? null,
+        orderItems: [...lines.values()],
+        subtotalAmount,
+        discountAmount,
+        // 0 when the orders had different rates: the bill then shows only the amount.
+        discountPercentage: new Prisma.Decimal(rates.size === 1 ? [...rates][0]! : 0),
+        totalAmount: sum((order) => order.totalAmount),
+        paidAt: orders.every((order) => order.paidAt) ? first.paidAt : null,
+    };
 };
 
 const PT_PER_MM = 72 / 25.4;
@@ -98,7 +132,7 @@ const drawRightAlignedSingleLineText = (
 // Where the order goes, in large print for the kitchen and the waiter.
 const receiptHeadings = (order: OrderWithItems) => [
     ...(order.tokenNumber ? [`Token #${order.tokenNumber}`] : []),
-    ...(order.orderType === 'TAKEAWAY' ? ['Takeaway'] : order.table ? [`Table ${order.table.label}`] : []),
+    ...(order.orderType === 'TAKEAWAY' ? ['Takeaway'] : order.orderType === 'DELIVERY' ? ['Delivery'] : order.table ? [`Table ${order.table.label}`] : []),
 ];
 
 const estimateReceiptHeight = (order: OrderWithItems, titleSize = 13) => {
@@ -110,9 +144,10 @@ const estimateReceiptHeight = (order: OrderWithItems, titleSize = 13) => {
     height += receiptHeadings(order).length * (LINE_HEIGHT_18 * 2);
     height += 20; // room for the subtotal and discount lines
 
-    let infoLines = 2; // Order ID + Date
+    let infoLines = 2 + Math.floor((order.orderNumbers?.length ?? 0) / 4); // Order numbers + Date
     if (order.customerName) infoLines += 1;
     if (order.customerPhone) infoLines += 1;
+    if (order.deliveryAddress) infoLines += Math.ceil(order.deliveryAddress.length / 25) + 1;
     height += infoLines * LINE_HEIGHT_8 + 8;
 
     height += 8; // separator + spacing
@@ -161,13 +196,16 @@ const renderReceiptSection = (
 
     doc.fontSize(8);
     if (tax?.panNumber) doc.text(`${tax.vat === null ? 'PAN' : 'VAT'} No: ${tax.panNumber}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
-    doc.text(`Order: #${order.tokenNumber ?? order.id.slice(-6).toUpperCase()}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
+    doc.text(order.orderNumbers ? `Orders: ${order.orderNumbers.map((number) => `#${number}`).join(', ')}` : `Order: #${receiptNumber(order)}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
     doc.text(`Date: ${order.createdAt.toLocaleString()}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
     if (order.customerName) {
         doc.text(`Customer: ${order.customerName}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
     }
     if (order.customerPhone) {
         doc.text(`Phone: ${order.customerPhone}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
+    }
+    if (order.deliveryAddress) {
+        doc.text(`Deliver to: ${order.deliveryAddress}`, CONTENT_LEFT_X, doc.y, { width: CONTENT_WIDTH });
     }
     doc.moveDown();
 
@@ -224,7 +262,7 @@ const renderReceiptSection = (
         const discountY = doc.y;
         drawRightAlignedSingleLineText(
             doc,
-            `Discount (${formatPercentage(discountPercentage)}%):`,
+            discountPercentage > 0 ? `Discount (${formatPercentage(discountPercentage)}%):` : 'Discount:',
             TOTAL_COL_X - SUMMARY_GAP,
             discountY,
             SUMMARY_LABEL_X

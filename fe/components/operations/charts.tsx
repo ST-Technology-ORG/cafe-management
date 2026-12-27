@@ -23,23 +23,78 @@ const METRICS = {
     orders: { label: 'Orders', bar: 'bg-amber-500', minimumStep: 1, format: countOrders, short: compact },
 };
 
-export function SalesChart({ points }: { points: TrendPoint[] }) {
-    const [metric, setMetric] = useState<'sales' | 'orders'>('sales');
-    const [active, setActive] = useState<number | null>(null);
+interface Bar {
+    key: string;
+    /** Under the axis. */
+    label: string;
+    /** Everything about this bar in words, shown on hover and read aloud. */
+    title: string;
+    /** One number for each series. */
+    values: number[];
+}
+
+/** Columns on a shared axis. `series` holds the colour of each number in `values`. */
+function Bars({ bars, series, minimumStep, short, exact, onActive }: {
+    bars: Bar[];
+    series: string[];
+    minimumStep: number;
+    short: (value: number) => string;
+    exact: (value: number) => string;
+    onActive: (bar: Bar | null) => void;
+}) {
+    const step = axisStep(Math.max(0, ...bars.flatMap((bar) => bar.values)), minimumStep, minimumStep === 1);
+    const every = Math.ceil(bars.length / 8);
+    return (
+        <div className="flex min-h-[300px] flex-1 gap-2 p-4 pt-7">
+            <div className="flex flex-col justify-between pb-6 text-right text-xs tabular-nums text-[#5b6472]" aria-hidden="true">
+                {[4, 3, 2, 1, 0].map((line) => <span key={line} className="-my-2 whitespace-nowrap">{short(step * line)}</span>)}
+            </div>
+            <div className="relative min-w-0 flex-1" onPointerLeave={() => onActive(null)}>
+                <div className="absolute inset-x-0 bottom-6 top-0 flex flex-col justify-between" aria-hidden="true">
+                    {[0, 1, 2, 3, 4].map((line) => <span key={line} className="h-px bg-[#e5e8ec]" />)}
+                </div>
+                <div className="absolute inset-0 flex">
+                    {bars.map((bar, index) => (
+                        <button
+                            key={bar.key}
+                            type="button"
+                            onPointerEnter={() => onActive(bar)}
+                            onFocus={() => onActive(bar)}
+                            onBlur={() => onActive(null)}
+                            aria-label={bar.title}
+                            className="group relative flex h-full min-w-0 flex-1 flex-col items-center rounded hover:bg-[#111727]/[0.03]"
+                        >
+                            <span className="flex w-full flex-1 items-end justify-center gap-0.5 px-px">
+                                {bar.values.map((value, which) => (
+                                    <span key={which} className={cn('relative w-[62%] rounded-t', series.length > 1 ? 'max-w-6' : 'max-w-12', series[which])} style={{ height: `${(Math.max(value, 0) / (step * 4)) * 100}%` }}>
+                                        {series.length === 1 && bars.length <= 10 && value > 0 && (
+                                            <span className="absolute bottom-full left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-semibold leading-4 text-[#111727]">{exact(value)}</span>
+                                        )}
+                                    </span>
+                                ))}
+                            </span>
+                            <span className="flex h-6 items-end whitespace-nowrap text-xs text-[#5b6472]">{(bars.length - 1 - index) % every === 0 ? bar.label : ''}</span>
+                        </button>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export function SalesChart({ points, label = dayLabel, start = 'sales' }: { points: TrendPoint[]; label?: (key: string) => string; start?: 'sales' | 'orders' }) {
+    const [metric, setMetric] = useState<'sales' | 'orders'>(start);
+    const [active, setActive] = useState<Bar | null>(null);
     const { bar, minimumStep, format, short } = METRICS[metric];
     const total = points.reduce((sum, point) => sum + point[metric], 0);
-    const step = axisStep(Math.max(0, ...points.map((point) => point[metric])), minimumStep, metric === 'orders');
-    const max = step * 4;
-    const every = Math.ceil(points.length / 8);
-    const current = active === null ? null : points[active];
 
     return (
-        <section className="panel flex flex-col">
+        <section className="panel flex min-w-0 flex-col">
             <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e8ec] px-4 py-3">
                 <div>
                     <h2 className="text-[15px] font-semibold">{METRICS[metric].label} overview</h2>
                     <p className="text-[13px] text-[#5b6472]" aria-live="polite">
-                        {current ? `${dayLabel(current.date)}: ${formatRs(current.sales)}, ${countOrders(current.orders)}` : metric === 'sales' ? `${format(total)} from completed orders` : `${format(total)} completed`}
+                        {active?.title ?? (metric === 'sales' ? `${format(total)} from completed orders` : `${format(total)} completed`)}
                     </p>
                 </div>
                 <div className="flex overflow-hidden rounded-lg border border-[#d5dae1] text-sm font-medium">
@@ -50,41 +105,110 @@ export function SalesChart({ points }: { points: TrendPoint[] }) {
                     ))}
                 </div>
             </header>
-            <div className="flex min-h-[300px] flex-1 gap-2 p-4">
-                <div className="flex flex-col justify-between pb-6 text-right text-xs tabular-nums text-[#5b6472]" aria-hidden="true">
-                    {[4, 3, 2, 1, 0].map((line) => <span key={line} className="-my-2 whitespace-nowrap">{short(step * line)}</span>)}
+            <Bars
+                bars={points.map((point) => ({ key: point.date, label: label(point.date), title: `${label(point.date)}: ${formatRs(point.sales)}, ${countOrders(point.orders)}`, values: [point[metric]] }))}
+                series={[bar]}
+                minimumStep={minimumStep}
+                short={short}
+                exact={(value) => (metric === 'sales' ? formatRs(Math.round(value)) : String(value))}
+                onActive={setActive}
+            />
+        </section>
+    );
+}
+
+export { countOrders };
+
+export const hourLabel = (hour: number | string) => {
+    const value = Number(hour);
+    return `${value % 12 || 12} ${value < 12 ? 'am' : 'pm'}`;
+};
+
+/** Hours from the first to the last one with something in it, and at least 8 am to 8 pm. */
+export const openHours = <T extends { hour: number }>(hours: T[], used: (row: T) => boolean) => {
+    const busy = hours.filter(used).map((row) => row.hour);
+    return hours.filter((row) => row.hour >= Math.min(8, ...busy) && row.hour <= Math.max(20, ...busy));
+};
+
+export function GuestsByHour({ hours, summary }: { hours: { hour: number; guests: number }[]; summary: string }) {
+    const [active, setActive] = useState<Bar | null>(null);
+    const people = (count: number) => `${count} ${count === 1 ? 'guest' : 'guests'}`;
+    return (
+        <section className="panel flex min-w-0 flex-col">
+            <header className="border-b border-[#e5e8ec] px-4 py-3">
+                <h2 className="text-[15px] font-semibold">Guests by hour</h2>
+                <p className="text-[13px] text-[#5b6472]" aria-live="polite">{active?.title ?? summary}</p>
+            </header>
+            <Bars
+                bars={openHours(hours, (row) => row.guests > 0).map((row) => ({ key: String(row.hour), label: hourLabel(row.hour), title: `${hourLabel(row.hour)}: ${people(row.guests)}`, values: [row.guests] }))}
+                series={['bg-brand-500']}
+                minimumStep={1}
+                short={compact}
+                exact={String}
+                onActive={setActive}
+            />
+        </section>
+    );
+}
+
+export function SalesAndSpending({ points }: { points: { date: string; sales: number; spent: number }[] }) {
+    const [active, setActive] = useState<Bar | null>(null);
+    return (
+        <section className="panel flex min-w-0 flex-col">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e8ec] px-4 py-3">
+                <div>
+                    <h2 className="text-[15px] font-semibold">Sales and spending</h2>
+                    <p className="text-[13px] text-[#5b6472]" aria-live="polite">{active?.title ?? 'Spending is purchases received plus expenses'}</p>
                 </div>
-                <div className="relative min-w-0 flex-1" onPointerLeave={() => setActive(null)}>
-                    <div className="absolute inset-x-0 bottom-6 top-0 flex flex-col justify-between" aria-hidden="true">
-                        {[0, 1, 2, 3, 4].map((line) => <span key={line} className="h-px bg-[#e5e8ec]" />)}
-                    </div>
-                    <div className="absolute inset-0 flex">
-                        {points.map((point, index) => (
-                            <button
-                                key={point.date}
-                                type="button"
-                                onPointerEnter={() => setActive(index)}
-                                onFocus={() => setActive(index)}
-                                onBlur={() => setActive(null)}
-                                aria-label={`${dayLabel(point.date)}: ${formatRs(point.sales)}, ${countOrders(point.orders)}`}
-                                className="group relative flex h-full min-w-0 flex-1 flex-col items-center"
-                            >
-                                <span className="flex w-full flex-1 items-end justify-center px-px">
-                                    <span
-                                        className={cn('relative w-[62%] max-w-12 rounded-t', bar)}
-                                        style={{ height: `${(point[metric] / max) * 100}%` }}
-                                    >
-                                        {points.length <= 10 && point[metric] > 0 && (
-                                            <span className="absolute bottom-full left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-semibold leading-4 text-[#111727]">{metric === 'sales' ? formatRs(Math.round(point.sales)) : point.orders}</span>
-                                        )}
-                                    </span>
-                                </span>
-                                <span className="flex h-6 items-end whitespace-nowrap text-xs text-[#5b6472]">{(points.length - 1 - index) % every === 0 ? dayLabel(point.date) : ''}</span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            </div>
+                <p className="flex gap-4 text-[13px] text-[#5b6472]">
+                    <span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm bg-brand-500" />Sales</span>
+                    <span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm bg-[#d97706]" />Spending</span>
+                </p>
+            </header>
+            <Bars
+                bars={points.map((point) => ({ key: point.date, label: dayLabel(point.date), title: `${dayLabel(point.date)}: sales ${formatRs(point.sales)}, spending ${formatRs(point.spent)}`, values: [point.sales, point.spent] }))}
+                series={['bg-brand-500', 'bg-[#d97706]']}
+                minimumStep={25}
+                short={METRICS.sales.short}
+                exact={formatRs}
+                onActive={setActive}
+            />
+        </section>
+    );
+}
+
+/** A short list where a thin bar under each row shows its share of the biggest one, or of the whole. */
+export function BarList({ title, rows, empty, share }: {
+    title: string;
+    rows: { id: string; name: string; note?: string; value: number; shown?: string; color?: string }[];
+    empty: string;
+    /** Also show each row's percentage of the total. */
+    share?: boolean;
+}) {
+    const total = rows.reduce((sum, row) => sum + row.value, 0);
+    const biggest = share ? total : Math.max(0, ...rows.map((row) => row.value));
+    return (
+        <section className="panel min-w-0">
+            <header className="border-b border-[#e5e8ec] px-4 py-3"><h2 className="text-[15px] font-semibold">{title}</h2></header>
+            {rows.length === 0 ? <p className="px-4 py-12 text-center text-sm text-[#5b6472]">{empty}</p> : (
+                <ul className="space-y-4 p-4">
+                    {rows.map((row) => (
+                        <li key={row.id}>
+                            <div className="flex items-baseline justify-between gap-3 text-sm">
+                                <span className="min-w-0 truncate font-semibold" title={row.name}>{row.name}</span>
+                                <span className="flex-none font-semibold tabular-nums">{row.shown ?? formatRs(row.value)}</span>
+                            </div>
+                            <div className="mt-0.5 flex justify-between gap-3 text-[13px] text-[#5b6472]">
+                                <span className="min-w-0 truncate">{row.note}</span>
+                                {share && total > 0 && <span className="flex-none tabular-nums">{((row.value / total) * 100).toFixed(1)}%</span>}
+                            </div>
+                            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#eef0f3]" aria-hidden="true">
+                                <div className="h-full rounded-full" style={{ width: `${biggest > 0 ? (row.value / biggest) * 100 : 0}%`, background: row.color ?? '#1e8ed6' }} />
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
         </section>
     );
 }

@@ -30,6 +30,8 @@ export const vatInside = (paisa: number) => Math.round((paisa * VAT_PERCENT) / (
 const NEPAL_OFFSET_MS = 345 * 60_000;
 export const DAY_MS = 86_400_000;
 
+/** 0-23, on a clock in Nepal. */
+export const businessHour = (moment: Date) => new Date(moment.getTime() + NEPAL_OFFSET_MS).getUTCHours();
 export const businessDay = (moment: Date) => new Date(moment.getTime() + NEPAL_OFFSET_MS).toISOString().slice(0, 10);
 export const today = () => businessDay(new Date());
 /** The day as stored in a DATE column. */

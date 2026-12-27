@@ -7,6 +7,7 @@ const buildMenuItemFormData = (data: Partial<CreateMenuItemData>) => {
     if (data.name !== undefined) formData.append('name', data.name);
     if (data.description !== undefined) formData.append('description', data.description);
     if (data.price !== undefined) formData.append('price', String(data.price));
+    if (data.discountPercentage !== undefined) formData.append('discountPercentage', String(data.discountPercentage));
     if (data.category !== undefined) formData.append('category', data.category);
     if (data.branchId !== undefined) formData.append('branchId', data.branchId);
     if (data.available !== undefined) formData.append('isAvailable', String(data.available));
@@ -33,7 +34,10 @@ const buildMenuItemFormData = (data: Partial<CreateMenuItemData>) => {
 const normalizeMenuItem = (
     item: Partial<MenuItem> & { isAvailable?: boolean; price?: number | string }
 ): MenuItem => {
-    const normalizedPrice = typeof item.price === 'number' ? item.price : Number(item.price ?? 0);
+    const regularPrice = Number(item.price ?? 0);
+    const discountPercentage = Number(item.discountPercentage ?? 0);
+    // Rounded like the server does, so the menu shows exactly what is charged.
+    const price = Math.round((regularPrice * (1 - discountPercentage / 100) + Number.EPSILON) * 100) / 100;
     const availableFlag = item.available ?? item.isAvailable ?? false;
     const sharedBranchIds = Array.isArray(item.sharedBranchIds) ? item.sharedBranchIds : [];
     const disabledBranchIds = Array.isArray(item.disabledBranchIds) ? item.disabledBranchIds : [];
@@ -44,7 +48,9 @@ const normalizeMenuItem = (
     return {
         ...item,
         branchId,
-        price: normalizedPrice,
+        price,
+        regularPrice,
+        discountPercentage,
         available: availableFlag,
         sharedBranchIds,
         disabledBranchIds,

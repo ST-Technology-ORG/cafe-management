@@ -23,6 +23,20 @@ export const paymentService = {
         return normalizeOrder((await apiClient.put<Order>(`/staff/orders/${orderId}/payment`, { method })).data);
     },
 
+    /** Every order on the same bill as this one: at a table, all that is not paid yet. */
+    async billOrders(orderId: string): Promise<Order[]> {
+        return (await apiClient.get<Order[]>(`/staff/orders/${orderId}/bill-orders`)).data.map(normalizeOrder);
+    },
+
+    /** One payment for the whole bill. Without a discount, orders keep the one they already have. */
+    async payBill(orderIds: string[], method: PaymentMethod, discountPercentage?: number): Promise<Order[]> {
+        return (await apiClient.post<Order[]>('/staff/bills/payment', { orderIds, method, discountPercentage })).data.map(normalizeOrder);
+    },
+
+    async billPdf(orderIds: string[], discountPercentage?: number): Promise<Blob> {
+        return (await apiClient.post('/staff/bills/print', { orderIds, discountPercentage }, { responseType: 'blob' })).data;
+    },
+
     async undo(orderId: string): Promise<Order> {
         return normalizeOrder((await apiClient.delete<Order>(`/staff/orders/${orderId}/payment`)).data);
     },

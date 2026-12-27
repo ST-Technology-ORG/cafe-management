@@ -26,7 +26,7 @@ const toneClass = { up: 'text-[#15703f]', down: 'text-[#b42336]', warn: 'text-[#
 
 export function StatCards({ stats }: { stats: Stat[] }) {
     return (
-        <div className="mb-4 grid grid-cols-2 gap-3.5 md:grid-cols-[repeat(auto-fit,minmax(160px,1fr))]">
+        <div className="mb-4 grid grid-cols-2 gap-3.5 md:grid-cols-[repeat(auto-fit,minmax(145px,1fr))]">
             {stats.map((stat) => (
                 <div key={stat.label} className="panel p-4">
                     <span className="mb-3 grid h-9 w-9 place-items-center rounded-lg bg-brand-100 text-brand-600">
@@ -94,5 +94,43 @@ export function RowButton({ danger, ...props }: React.ButtonHTMLAttributes<HTMLB
                 danger ? 'text-[#b42336]' : 'text-brand-600'
             )}
         />
+    );
+}
+
+export function Tabs<T extends string>({ label, tabs, value, onChange }: { label: string; tabs: { id: T; name: string; icon: IconName }[]; value: T; onChange: (id: T) => void }) {
+    return (
+        <div role="tablist" aria-label={label} className="mb-4 flex gap-1 overflow-x-auto border-b border-[#e5e8ec]">
+            {tabs.map((tab) => (
+                <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={value === tab.id}
+                    onClick={() => onChange(tab.id)}
+                    className={cn(
+                        '-mb-px flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-semibold sm:px-4',
+                        value === tab.id ? 'border-brand-600 text-brand-700' : 'border-transparent text-[#5b6472] hover:text-[#111727]'
+                    )}
+                >
+                    <Icon name={tab.icon} />
+                    {tab.name}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+export function Panel({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
+    return (
+        <section className="panel min-w-0">
+            <header className="flex min-h-[49px] items-center justify-between gap-3 border-b border-[#e5e8ec] px-4 py-2.5">
+                <div>
+                    <h2 className="text-[15px] font-semibold">{title}</h2>
+                    {note && <p className="text-[13px] text-[#5b6472]">{note}</p>}
+                </div>
+                {action}
+            </header>
+            {children}
+        </section>
     );
 }

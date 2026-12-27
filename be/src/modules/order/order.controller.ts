@@ -16,8 +16,8 @@ export class OrderController {
             .withMessage('Quantity must be at least 1'),
         body('orderType')
             .optional()
-            .isIn(['DINE_IN', 'TAKEAWAY'])
-            .withMessage('orderType must be DINE_IN or TAKEAWAY'),
+            .isIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY'])
+            .withMessage('orderType must be DINE_IN, TAKEAWAY or DELIVERY'),
         body('paymentMethod')
             .optional()
             .isIn(PAYMENT_METHODS)
@@ -28,6 +28,8 @@ export class OrderController {
             .withMessage('discountPercentage must be between 0 and 100'),
         body('deviceId').optional().isString().isLength({ min: 6, max: 128 }).withMessage('deviceId must be a string'),
         body('tableId').optional().isUUID().withMessage('tableId must be a valid ID'),
+        body('guestCount').optional().isInt({ min: 1, max: 500 }).withMessage('Guests must be between 1 and 500').toInt(),
+        body('deliveryAddress').optional().isString().trim().isLength({ max: 300 }).withMessage('The address is too long'),
     ];
 
     static async createOrder(req: Request, res: Response) {
@@ -38,9 +40,16 @@ export class OrderController {
             }
 
             const authReq = req as AuthRequest;
-            const { branchId, items, customerName, customerPhone, deviceId, orderType, paymentMethod, discountPercentage, tableId } = req.body;
+            const { branchId, items, customerName, customerPhone, deviceId, orderType, paymentMethod, discountPercentage, tableId, guestCount, deliveryAddress } = req.body;
             const requestedDiscount = discountPercentage === undefined ? undefined : Number(discountPercentage);
             const hasDiscount = requestedDiscount !== undefined && requestedDiscount > 0;
+
+            if (orderType === 'DELIVERY' && !authReq.user) {
+                return res.status(403).json({ error: 'Delivery orders are taken by staff' });
+            }
+            if (orderType === 'DELIVERY' && !deliveryAddress) {
+                return res.status(400).json({ error: 'Enter the delivery address' });
+            }
 
             if (hasDiscount && !authReq.user) {
                 return res.status(403).json({ error: 'Discounts can only be applied by staff accounts' });
@@ -67,6 +76,8 @@ export class OrderController {
                 paymentMethod,
                 discountPercentage: requestedDiscount,
                 tableId,
+                guestCount,
+                deliveryAddress,
             }, authReq.user?.tenantId);
 
             res.status(201).json(order);
@@ -89,6 +100,7 @@ export class OrderController {
             if (!authUser) {
                 const {
                     customerPhone,
+                    deliveryAddress,
                     deviceId,
                     tenantId,
                     completedBy,

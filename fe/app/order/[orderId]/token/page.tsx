@@ -42,7 +42,7 @@ export default function TokenPage() {
     }, [orderId]);
 
     useEffect(() => {
-        if (order && order.orderType === OrderType.TAKEAWAY) {
+        if (order && order.orderType && order.orderType !== OrderType.DINE_IN) {
             router.replace(`/order/${orderId}/track`);
         }
     }, [order, orderId, router]);

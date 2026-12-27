@@ -51,7 +51,7 @@ export default function OwedPage() {
                     <section className="panel">
                         <header className="flex items-center justify-between border-b border-[#e5e8ec] px-4 py-3">
                             <h2 className="text-[15px] font-semibold">Customers owe us</h2>
-                            <Link href="/staff/payments" className="text-[13px] font-semibold text-brand-600">Collect payment</Link>
+                            <Link href="/staff/orders?view=tables" className="text-[13px] font-semibold text-brand-600">Collect payment</Link>
                         </header>
                         <Ages aging={data.customers.aging} total={data.customers.total} />
                         <DataTable rows={data.customers.rows} empty="Every served order is paid." columns={[

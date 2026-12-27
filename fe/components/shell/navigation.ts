@@ -27,7 +27,6 @@ const items: NavItem[] = [
     { name: 'POS / Order Taking', href: '/staff/orders', icon: 'pos', roles: everyone },
     { name: 'Orders', href: '/admin/orders', icon: 'orders', roles: managers },
     { name: 'Kitchen', href: '/staff/kitchen', icon: 'flame', roles: everyone },
-    { name: 'Collect Payment', href: '/staff/payments', icon: 'cash', roles: everyone },
     { name: 'Notifications', href: '/staff/notifications', icon: 'bell', roles: managers },
     {
         name: 'Menu',

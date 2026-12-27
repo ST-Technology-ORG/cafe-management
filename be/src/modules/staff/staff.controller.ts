@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../../middleware/auth';
 import { StaffService } from './staff.service';
 import { OrderService } from '../order/order.service';
-import { generateKOT, generateBill } from '../../utils/pdf';
+import { generateKOT, generateBill, joinOrders, OrderWithItems } from '../../utils/pdf';
 import { safeErrorMessage } from '../../utils/errors';
 import prisma from '../../config/database';
 import { AccountingService } from '../accounting/accounting.service';
@@ -13,6 +13,17 @@ import { isPaymentMethod } from '../../utils/payment-methods';
 const paymentScope = (req: AuthRequest) => {
     const isOwner = req.user?.role === 'ADMIN' || req.user?.role === 'SUPER_ADMIN';
     return { tenantId: req.user?.tenantId ?? '', branchIds: isOwner ? undefined : req.user?.branchIds ?? [] };
+};
+
+const discountFrom = (value: unknown) => (value === undefined || value === null || value === '' ? undefined : Number(value));
+
+const sendBill = async (res: Response, orders: OrderWithItems[]) => {
+    const bill = joinOrders(orders);
+    const pdf = await generateBill(bill, await AccountingService.billTax(bill));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Content-Disposition', `attachment; filename=Bill-${bill.tokenNumber || bill.id}.pdf`);
+    res.send(pdf);
 };
 
 export class StaffController {
@@ -189,26 +200,41 @@ export class StaffController {
         }
     }
 
+    /** The bill this order belongs to; at a table that is everything the table still has to pay. */
     static async generateBill(req: AuthRequest, res: Response) {
         try {
-            const { id } = req.params;
-            const order = await OrderService.getOrder(id as string, req.user?.tenantId);
-
-            const pdfBuffer = await generateBill(order, await AccountingService.billTax(order));
-
-            res.setHeader('Content-Type', 'application/pdf');
-            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-            res.setHeader('Pragma', 'no-cache');
-            res.setHeader('Expires', '0');
-            res.setHeader(
-                'Content-Disposition',
-                `attachment; filename=Bill-${order.tokenNumber || order.id}.pdf`
-            );
-            res.send(pdfBuffer);
+            await sendBill(res, await OrderService.billOrders(req.params.id as string, paymentScope(req)));
         } catch (error) {
-            res.status(400).json({
-                error: safeErrorMessage(error, 'Failed to generate bill'),
-            });
+            res.status(400).json({ error: safeErrorMessage(error, 'Failed to generate bill') });
+        }
+    }
+
+    static async getBillOrders(req: AuthRequest, res: Response) {
+        try {
+            res.json(await OrderService.billOrders(req.params.id as string, paymentScope(req)));
+        } catch (error) {
+            res.status(400).json({ error: safeErrorMessage(error, 'Failed to load the bill') });
+        }
+    }
+
+    static async payBill(req: AuthRequest, res: Response) {
+        try {
+            const { orderIds, method, discountPercentage } = req.body;
+            if (!isPaymentMethod(method)) return res.status(400).json({ error: 'Choose how the customer paid' });
+            res.json(await OrderService.payBill(orderIds, { method, userId: req.user!.id, discountPercentage: discountFrom(discountPercentage) }, paymentScope(req)));
+        } catch (error) {
+            res.status(400).json({ error: safeErrorMessage(error, 'Failed to record the payment') });
+        }
+    }
+
+    /** The bill to show before paying, with the discount staff are about to give. Changes nothing. */
+    static async printBill(req: AuthRequest, res: Response) {
+        try {
+            const orders = await OrderService.ordersForBill(req.body.orderIds, paymentScope(req));
+            const discount = discountFrom(req.body.discountPercentage);
+            await sendBill(res, orders.map((order) => (order.paidAt ? order : { ...order, ...OrderService.withDiscount(order, discount) })) as OrderWithItems[]);
+        } catch (error) {
+            res.status(400).json({ error: safeErrorMessage(error, 'Failed to generate bill') });
         }
     }
 

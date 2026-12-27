@@ -61,7 +61,8 @@ export default function OrderTrackingPage() {
     ];
     const currentStepIndex = steps.indexOf(order.status);
     const displayToken = orderNumber(order);
-    const isTakeaway = order.orderType === OrderType.TAKEAWAY;
+    const isDelivery = order.orderType === OrderType.DELIVERY;
+    const isTakeaway = isDelivery || order.orderType === OrderType.TAKEAWAY;
     const hasToken = order.tokenNumber != null;
     const tableLabel = order.table?.label?.trim();
     const primaryLabel = isTakeaway ? 'Token' : hasToken ? 'Token' : tableLabel ? 'Table' : 'Reference';
@@ -73,7 +74,7 @@ export default function OrderTrackingPage() {
                 <div className="text-center">
                     <h1 className="text-3xl font-bold text-gray-900 mb-2">Order Status</h1>
                     <p className="text-gray-600 font-medium">
-                        {order.orderType === OrderType.TAKEAWAY ? 'Takeaway order' : 'Tracking Order'} #{orderNumber(order)}
+                        {isDelivery ? 'Delivery order' : isTakeaway ? 'Takeaway order' : 'Tracking Order'} #{orderNumber(order)}
                     </p>
                 </div>
 
@@ -117,7 +118,7 @@ export default function OrderTrackingPage() {
                                     {primaryValue}
                                 </p>
                                 {isTakeaway ? (
-                                    <p className="text-xs text-gray-500 mt-1">Takeaway orders don&apos;t use tokens.</p>
+                                    <p className="text-xs text-gray-500 mt-1">{isDelivery ? 'Delivery' : 'Takeaway'} orders don&apos;t use tokens.</p>
                                 ) : !hasToken && !tableLabel ? (
                                     <p className="text-xs text-gray-500 mt-1">Keep this reference for your order.</p>
                                 ) : null}

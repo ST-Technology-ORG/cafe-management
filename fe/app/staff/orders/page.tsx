@@ -1,4 +1,5 @@
 'use client';
+import OldPrice from '@/components/menu/OldPrice';
 import { tableService } from '@/lib/api/table-service';
 import { orderNumber } from '@/lib/utils/order-number';
 import { logger } from '@/lib/utils/logger';
@@ -13,7 +14,13 @@ import { categoryService } from '@/lib/api/category-service';
 import BranchSelector from '@/components/ui/BranchSelector';
 import CollectPayment from '@/components/payments/CollectPayment';
 import { errorMessage } from '@/lib/api/operations-service';
-import { paymentOptions } from '@/lib/utils/payment-methods';
+import { printKot } from '@/lib/utils/print-kot';
+import { printPdf } from '@/lib/utils/print-pdf';
+import TableFloor from '@/components/pos/TableFloor';
+import { paymentService } from '@/lib/api/payment-service';
+import { billTitle, billTotals, groupBills } from '@/lib/utils/bills';
+import Checkout, { CheckoutDetails } from '@/components/pos/Checkout';
+import { orderTypeLabel } from '@/lib/utils/order-helpers';
 import { Order, RestaurantTable, CreateOrderData, OrderType, OrderStatus, Branch, OrderNotification, SharedItemNotification, MenuItem, PaymentMethod } from '@/lib/types';
 import { format } from 'date-fns';
 import { useAuthStore } from '@/lib/store/auth-store';
@@ -26,10 +33,7 @@ type NotificationItem =
   | { kind: 'shared'; timestamp: string; data: SharedItemNotification }
   | { kind: 'order'; timestamp: string; data: OrderNotification };
 
-const DISCOUNT_PRESETS = [0, 5, 10, 15, 20];
 const MENU_PAGE_SIZE = 24;
-
-const clampDiscountPercentage = (value: number) => Math.min(Math.max(value, 0), 100);
 
 const roundCurrency = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -39,14 +43,6 @@ const formatDiscountPercentage = (value: number) => {
   }
 
   return `${value.toFixed(2).replace(/\.?0+$/, '')}%`;
-};
-
-const formatEditableDiscountValue = (value: number) => {
-  if (Number.isInteger(value)) {
-    return value.toFixed(0);
-  }
-
-  return value.toFixed(2).replace(/\.?0+$/, '');
 };
 
 interface CartItem {
@@ -114,20 +110,27 @@ export default function StaffOrdersPage() {
   const { user, selectedBranchId, setSelectedBranchId, refreshUser } = useAuthStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [viewMode, setViewMode] = useState<'menu' | 'live-orders' | 'history'>('menu');
+  const [viewMode, setViewMode] = useState<'tables' | 'menu' | 'live-orders' | 'history'>(() => {
+    // Cafes that call numbers instead of serving tables start on the menu.
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('view') === 'tables') return 'tables';
+    const { user: current, selectedBranchId: branchId } = useAuthStore.getState();
+    return current?.branches?.find((branch) => branch.id === branchId)?.hasTokenSystem ? 'menu' : 'tables';
+  });
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [collecting, setCollecting] = useState<Order | null>(null);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
-  const [customerInfo, setCustomerInfo] = useState({
+  const [customerInfo, setCustomerInfo] = useState<CheckoutDetails>({
     name: '',
     phone: '',
-    orderType: 'dine-in' as 'dine-in' | 'takeaway',
+    orderType: OrderType.DINE_IN,
+    guests: '',
+    address: '',
     paymentMethod: PaymentMethod.CASH_PAYMENT
   });
   const [tables, setTables] = useState<RestaurantTable[]>([]);
   const [tableChoice, setTableChoice] = useState('');
-  const [discountInput, setDiscountInput] = useState('0');
+  const [owed, setOwed] = useState<Map<string, number>>(new Map());
 
   // Real live orders state - starts empty, only shows confirmed orders
   const [liveOrders, setLiveOrders] = useState<Order[]>([]);
@@ -553,15 +556,7 @@ export default function StaffOrdersPage() {
     [cartItems]
   );
 
-  const parsedDiscountPercentage = Number.parseFloat(discountInput);
-  const appliedDiscountPercentage = Number.isFinite(parsedDiscountPercentage)
-    ? clampDiscountPercentage(parsedDiscountPercentage)
-    : 0;
-  const discountAmount = roundCurrency(cartSubtotal * (appliedDiscountPercentage / 100));
-  const discountedTotal = roundCurrency(Math.max(cartSubtotal - discountAmount, 0));
-  const hasDiscount = discountAmount > 0;
-
-  const getTotalPrice = () => discountedTotal;
+  const getTotalPrice = () => cartSubtotal;
 
   const getTotalItems = () => {
     return cartItems.reduce((total, item) => total + item.quantity, 0);
@@ -579,11 +574,26 @@ export default function StaffOrdersPage() {
       tableService.listTables(selectedBranchId)
         .then((loaded) => setTables(loaded.filter((table) => table.isActive)))
         .catch(() => setTables([]));
+      paymentService.unpaid(selectedBranchId)
+        .then((orders) => setOwed(new Map(groupBills(orders).flatMap((bill) => (bill.tableId ? [[bill.tableId, billTotals(bill.orders).total] as const] : [])))))
+        .catch(() => setOwed(new Map()));
     }
     setIsCheckoutOpen(true);
   };
 
-  const asksForTable = tables.length > 0 && customerInfo.orderType === 'dine-in';
+  // A table picked before switching branch does not count.
+  const chosenTable = tableChoice === NO_TABLE || tables.some((table) => table.id === tableChoice) ? tableChoice : '';
+
+  const usesTables = !user?.branches?.find((branch) => branch.id === selectedBranchId)?.hasTokenSystem;
+
+  const startOrder = (table: RestaurantTable | null) => {
+    if (table) setTables((current) => (current.some((entry) => entry.id === table.id) ? current : [...current, table]));
+    setTableChoice(table?.id ?? '');
+    setCustomerInfo((current) => ({ ...current, orderType: table ? OrderType.DINE_IN : OrderType.TAKEAWAY }));
+    setViewMode('menu');
+  };
+
+  const asksForTable = tables.length > 0 && customerInfo.orderType === OrderType.DINE_IN;
 
   const handleConfirmOrder = async () => {
     if (!selectedBranchId) {
@@ -596,8 +606,14 @@ export default function StaffOrdersPage() {
       return;
     }
 
-    if (asksForTable && !tableChoice) {
+    if (asksForTable && !chosenTable) {
       toast.error('Choose the table first');
+      return;
+    }
+
+    const isDelivery = customerInfo.orderType === OrderType.DELIVERY;
+    if (isDelivery && (!customerInfo.address.trim() || !customerInfo.phone.trim())) {
+      toast.error('Enter the phone and address for the delivery');
       return;
     }
 
@@ -619,10 +635,11 @@ export default function StaffOrdersPage() {
         branchId: selectedBranchId,
         customerName: customerInfo.name || undefined,
         customerPhone: customerInfo.phone || undefined,
-        orderType: customerInfo.orderType === 'dine-in' ? OrderType.DINE_IN : OrderType.TAKEAWAY,
-        tableId: asksForTable && tableChoice !== NO_TABLE ? tableChoice : undefined,
+        orderType: customerInfo.orderType,
+        guestCount: customerInfo.orderType === OrderType.DINE_IN && Number(customerInfo.guests) > 0 ? Number(customerInfo.guests) : undefined,
+        deliveryAddress: isDelivery ? customerInfo.address.trim() : undefined,
+        tableId: asksForTable && chosenTable !== NO_TABLE ? chosenTable : undefined,
         paymentMethod: customerInfo.paymentMethod,
-        discountPercentage: appliedDiscountPercentage > 0 ? appliedDiscountPercentage : undefined,
         items: summarizedOrderItems
       };
 
@@ -638,24 +655,25 @@ export default function StaffOrdersPage() {
       setCustomerInfo({
         name: '',
         phone: '',
-        orderType: 'dine-in',
+        orderType: OrderType.DINE_IN,
+        guests: '',
+        address: '',
         paymentMethod: PaymentMethod.CASH_PAYMENT
       });
       setTableChoice('');
-      setDiscountInput('0');
 
       // Show success message
       toast.success('Order placed successfully!');
 
       // Auto-generate & print KOT for new orders
       try {
-        await handlePrintKOT(newOrder.id);
+        printKot({ ...newOrder, table: newOrder.table ?? tables.find((table) => table.id === orderData.tableId) });
       } catch (printError) {
         logger.error('Failed to auto-print KOT:', printError);
       }
 
-      // Switch to live orders view and refresh
-      setViewMode('live-orders');
+      // Back to the tables, where the new order and its bill are shown
+      setViewMode('tables');
       await fetchLiveOrders();
 
     } catch (error) {
@@ -672,32 +690,11 @@ export default function StaffOrdersPage() {
     }
   };
 
-  const printPdfBlob = (blob: Blob) => {
-    const fileURL = URL.createObjectURL(blob);
-    const printWindow = window.open(fileURL, '_blank');
-    if (printWindow) {
-      printWindow.onload = () => {
-        printWindow.print();
-        printWindow.onafterprint = () => {
-          printWindow.close();
-        };
-      };
-    }
-    setTimeout(() => URL.revokeObjectURL(fileURL), 60000);
-  };
-
-  const handlePrintKOT = async (orderId: string) => {
-    const kotBlob = await orderService.generateKOT(orderId);
-    orderService.downloadPDF(kotBlob, `KOT-${orderId}.pdf`);
-    printPdfBlob(kotBlob);
-  };
-
   // Print bill function
   const handlePrintBill = async (orderId: string) => {
     try {
       const billBlob = await orderService.generateBill(orderId);
-      orderService.downloadPDF(billBlob, `bill-${orderId}.pdf`);
-      printPdfBlob(billBlob);
+      printPdf(billBlob);
     } catch (error) {
       logger.error('Failed to generate bill:', error);
       toast.error('Failed to generate bill. Please try again.');
@@ -1025,7 +1022,7 @@ export default function StaffOrdersPage() {
           {/* Main Content */}
           <main className="flex-1 min-w-0">
             {/* Restaurant Info Card */}
-            <section className="px-4 py-6 lg:px-8">
+            <section className={viewMode === 'tables' ? 'hidden' : 'px-4 py-6 lg:px-8'}>
               <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 hover:shadow-md transition-all duration-300">
                 <div className="flex items-center space-x-4">
                   <button
@@ -1074,7 +1071,7 @@ export default function StaffOrdersPage() {
             </section>
 
             {/* Category Navigation */}
-            <nav className="px-4 py-6 lg:px-8">
+            {viewMode === 'menu' && <nav className="px-4 py-6 lg:px-8">
               <div className="flex space-x-3 overflow-x-auto scrollbar-hide">
                 {categories.map((category) => (
                   <button
@@ -1089,11 +1086,20 @@ export default function StaffOrdersPage() {
                   </button>
                 ))}
               </div>
-            </nav>
+            </nav>}
 
             {/* Menu Header */}
             <section className="px-4 py-4 flex items-center justify-between lg:px-8">
               <div className="flex items-center space-x-3">
+                <button
+                  onClick={() => setViewMode('tables')}
+                  className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${viewMode === 'tables'
+                    ? 'bg-[#111727] text-[#ffffff]'
+                    : 'border border-[#e5e8ec] bg-white text-[#3b4454] hover:bg-[#f5f7f9]'
+                    }`}
+                >
+                  {usesTables ? 'Tables' : 'To pay'}
+                </button>
                 <button
                   onClick={() => setViewMode('menu')}
                   className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${viewMode === 'menu'
@@ -1125,7 +1131,11 @@ export default function StaffOrdersPage() {
             </section>
 
             {/* Conditional Content */}
-            {viewMode === 'menu' ? (
+            {viewMode === 'tables' ? (
+              <section className="px-4 pb-10 lg:px-8">
+                {selectedBranchId && <TableFloor key={selectedBranchId} branchId={selectedBranchId} usesTables={usesTables} onOrder={startOrder} />}
+              </section>
+            ) : viewMode === 'menu' ? (
               /* Menu Items Grid */
               <section className="px-4 pb-32 lg:px-8">
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
@@ -1255,7 +1265,7 @@ export default function StaffOrdersPage() {
                               <p
                                 className="text-base font-bold text-brand-700"
                               >
-                                Rs. {item.price}
+                                Rs. {item.price}{item.discountPercentage > 0 && <span className="block"><OldPrice item={item} /></span>}
                               </p>
                               <p
                                 className="mt-1 hidden line-clamp-2 min-h-[2rem] text-[11px] text-slate-400 lg:block"
@@ -1442,7 +1452,7 @@ export default function StaffOrdersPage() {
                                     </span>
                                     <span className="text-xs text-gray-700">•</span>
                                     <span className="text-xs text-gray-700">
-                                      {order.orderType === 'DINE_IN' ? 'Dine-in' : 'Takeaway'}
+                                      {orderTypeLabel(order.orderType)}
                                     </span>
                                   </div>
                                 </div>
@@ -1682,7 +1692,7 @@ export default function StaffOrdersPage() {
                                     </span>
                                     <span className="text-xs text-gray-700">•</span>
                                     <span className="text-xs text-gray-700">
-                                      {order.orderType === 'DINE_IN' ? 'Dine-in' : 'Takeaway'}
+                                      {orderTypeLabel(order.orderType)}
                                     </span>
                                   </div>
                                 </div>
@@ -1768,10 +1778,10 @@ export default function StaffOrdersPage() {
           </main>
 
           {/* Desktop Sidebar - Cart Summary */}
-          <aside className="hidden lg:block w-96 border-l border-gray-200 bg-gray-50">
+          <aside className={`hidden ${viewMode === 'tables' ? '' : 'lg:block'} w-96 border-l border-gray-200 bg-gray-50`}>
             <div className="sticky top-20 p-6">
               <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-                <h3 className="text-lg font-semibold text-gray-900 mb-6 whitespace-nowrap">Cart Summary</h3>
+                <h3 className="text-lg font-semibold text-gray-900 mb-6 whitespace-nowrap">{chosenTable && chosenTable !== NO_TABLE ? `Table ${tables.find((table) => table.id === chosenTable)?.label}` : 'Cart Summary'}</h3>
 
                 {cartItems.length > 0 ? (
                   <>
@@ -1818,18 +1828,6 @@ export default function StaffOrdersPage() {
                         <span className="text-gray-700">Items ({getTotalItems()}):</span>
                         <span className="font-semibold">{getTotalItems()}</span>
                       </div>
-                      {hasDiscount && (
-                        <>
-                          <div className="flex items-center justify-between text-sm text-gray-700">
-                            <span>Subtotal</span>
-                            <span>Rs. {cartSubtotal.toFixed(2)}</span>
-                          </div>
-                          <div className="flex items-center justify-between text-sm text-emerald-600">
-                            <span>Discount ({formatDiscountPercentage(appliedDiscountPercentage)})</span>
-                            <span>- Rs. {discountAmount.toFixed(2)}</span>
-                          </div>
-                        </>
-                      )}
                       <div className="flex items-center justify-between text-lg">
                         <span className="font-semibold text-gray-900">Total:</span>
                         <span className="font-bold text-gray-900">Rs. {getTotalPrice().toFixed(2)}</span>
@@ -1863,7 +1861,7 @@ export default function StaffOrdersPage() {
         </div>
 
         {/* Mobile Checkout Button - Fixed at bottom */}
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-4 z-40">
+        <div className={`${viewMode === 'menu' ? '' : 'hidden '}lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-4 z-40`}>
           <div className="max-w-md mx-auto">
             <button
               onClick={handleCheckout}
@@ -1910,218 +1908,39 @@ export default function StaffOrdersPage() {
 
         {/* Checkout Modal */}
         {isCheckoutOpen && (
-          <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto">
-              <div className="flex justify-between items-center mb-6">
-                <h2 className="text-2xl font-bold text-gray-900">Checkout</h2>
-                <button
-                  onClick={handleCloseCheckout}
-                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-                >
-                  <svg className="w-6 h-6 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-
-              {/* Order Summary */}
-              <div className="mb-6">
-                <h3 className="font-semibold text-gray-900 mb-3">Order Summary</h3>
-                <div className="space-y-2 max-h-40 overflow-y-auto">
-                  {cartItems.map((item) => (
-                    <div key={item.cartKey} className="flex justify-between gap-3 text-sm">
-                      <span className="text-gray-700">
-                        <span>
-                          {item.name}
-                          {isToppingCategoryName(item.category) ? ' (Topping)' : ''}
-                          {' '}x {item.quantity}
-                        </span>
-                        {item.toppingForItemName && (
-                          <span className="block text-xs font-medium text-amber-700">
-                            For {item.toppingForItemName}
-                          </span>
-                        )}
-                      </span>
-                      <span className="font-medium">Rs. {item.price * item.quantity}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="border-t pt-2 mt-3">
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-sm text-gray-700">
-                      <span>Subtotal</span>
-                      <span>Rs. {cartSubtotal.toFixed(2)}</span>
-                    </div>
-                    {hasDiscount && (
-                      <div className="flex justify-between text-sm text-emerald-600">
-                        <span>Discount ({formatDiscountPercentage(appliedDiscountPercentage)})</span>
-                        <span>- Rs. {discountAmount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between font-semibold">
-                      <span>Total</span>
-                      <span>Rs. {getTotalPrice().toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mb-6">
-                <h3 className="font-semibold text-gray-900 mb-3">Discount</h3>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  {DISCOUNT_PRESETS.map((preset) => {
-                    const isActive = appliedDiscountPercentage === preset && discountInput !== '';
-
-                    return (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setDiscountInput(formatEditableDiscountValue(preset))}
-                        className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${isActive
-                          ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
-                          : 'border-gray-200 bg-white text-gray-700 hover:border-emerald-400 hover:text-emerald-700'
-                          }`}
-                      >
-                        {preset === 0 ? 'No discount' : formatDiscountPercentage(preset)}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="mt-3">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Manual Discount (%)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.01"
-                    value={discountInput}
-                    onChange={(e) => setDiscountInput(e.target.value)}
-                    onBlur={() => setDiscountInput(formatEditableDiscountValue(appliedDiscountPercentage))}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                    placeholder="Enter discount percentage"
-                  />
-                  <p className="mt-1 text-xs text-gray-500">Use a preset or enter any percentage manually.</p>
-                </div>
-              </div>
-
-              {/* Customer Info */}
-              <div className="mb-6">
-                <h3 className="font-semibold text-gray-900 mb-3">Customer Information</h3>
-
-                {/* Order Type */}
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Order Type</label>
-                  <div className="space-y-2">
-                    <label className="flex items-center">
-                      <input
-                        type="radio"
-                        value="dine-in"
-                        checked={customerInfo.orderType === 'dine-in'}
-                        onChange={(e) => setCustomerInfo({ ...customerInfo, orderType: e.target.value as 'dine-in' | 'takeaway' })}
-                        className="form-radio text-brand-700"
-                      />
-                      <span className="ml-2 text-sm">Dine-in</span>
-                    </label>
-                    <label className="flex items-center">
-                      <input
-                        type="radio"
-                        value="takeaway"
-                        checked={customerInfo.orderType === 'takeaway'}
-                        onChange={(e) => setCustomerInfo({ ...customerInfo, orderType: e.target.value as 'dine-in' | 'takeaway' })}
-                        className="form-radio text-brand-700"
-                      />
-                      <span className="ml-2 text-sm">Takeaway</span>
-                    </label>
-                  </div>
-                </div>
-
-                {asksForTable && (
-                  <div className="mb-4">
-                    <label htmlFor="order-table" className="block text-sm font-medium text-gray-700 mb-1">Table</label>
-                    <select
-                      id="order-table"
-                      value={tableChoice}
-                      onChange={(e) => setTableChoice(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    >
-                      <option value="">Choose a table</option>
-                      {tables.map((table) => (
-                        <option key={table.id} value={table.id}>Table {table.label}</option>
-                      ))}
-                      <option value={NO_TABLE}>No table (counter)</option>
-                    </select>
-                  </div>
-                )}
-
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Name (optional)</label>
-                    <input
-                      type="text"
-                      value={customerInfo.name}
-                      onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                      placeholder="Customer name"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Phone (optional)</label>
-                    <input
-                      type="tel"
-                      value={customerInfo.phone}
-                      onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                      placeholder="Customer phone"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Payment Method */}
-              <div className="mb-6">
-                <h3 className="font-semibold text-gray-900 mb-3">How they will pay (collected later)</h3>
-                <select
-                  value={customerInfo.paymentMethod}
-                  onChange={(e) => setCustomerInfo({ ...customerInfo, paymentMethod: e.target.value as PaymentMethod })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
-                >
-                  {paymentOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="space-y-3">
-                <button
-                  onClick={handleConfirmOrder}
-                  disabled={isSubmittingOrder}
-                  className="w-full py-3 rounded-full font-semibold transition-all duration-200 hover:shadow-lg text-white disabled:opacity-50 disabled:cursor-not-allowed"
-                  style={{ backgroundColor: 'var(--color-brand-600)' }}
-                  onMouseEnter={(e) => !isSubmittingOrder && (e.currentTarget.style.backgroundColor = 'var(--color-brand-700)')}
-                  onMouseLeave={(e) => !isSubmittingOrder && (e.currentTarget.style.backgroundColor = 'var(--color-brand-600)')}
-                >
-                  {isSubmittingOrder ? 'Placing Order...' : 'Confirm Order'}
-                </button>
-                <button
-                  onClick={handleCloseCheckout}
-                  className="w-full py-3 border border-gray-300 rounded-full font-semibold hover:bg-gray-50 transition-all duration-200"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
+          <Checkout
+            lines={cartItems.map((item) => ({
+              key: item.cartKey,
+              name: `${item.name}${isToppingCategoryName(item.category) ? ' (Topping)' : ''}`,
+              note: item.toppingForItemName ? `For ${item.toppingForItemName}` : undefined,
+              quantity: item.quantity,
+              amount: item.price * item.quantity,
+            }))}
+            total={cartSubtotal}
+            details={customerInfo}
+            onDetails={setCustomerInfo}
+            tables={tables}
+            table={chosenTable}
+            noTable={NO_TABLE}
+            onTable={setTableChoice}
+            owed={owed}
+            isSaving={isSubmittingOrder}
+            onConfirm={() => void handleConfirmOrder()}
+            onClose={handleCloseCheckout}
+          />
         )}
 
         {collecting && (
           <CollectPayment
             order={collecting}
             onClose={() => setCollecting(null)}
-            onPaid={(paidOrder) => {
-              const replace = (orders: Order[]) => orders.map((order) => (order.id === paidOrder.id ? paidOrder : order));
+            onPaid={(paidOrders) => {
+              const paid = new Map(paidOrders.map((order) => [order.id, order]));
+              const replace = (orders: Order[]) => orders.map((order) => paid.get(order.id) ?? order);
               setLiveOrders(replace);
               setHistoryOrders(replace);
               setCollecting(null);
-              toast.success(`Order #${orderNumber(paidOrder)} is paid`);
+              toast.success(`${billTitle(paidOrders[0])} is paid`);
             }}
           />
         )}

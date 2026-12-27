@@ -164,7 +164,7 @@ export class MenuController {
                 return res.status(400).json({ errors: errors.array() });
             }
 
-            const { name, description, price, category, branchId } = req.body;
+            const { name, description, price, discountPercentage, category, branchId } = req.body;
             const sharedBranchIds = parseBranchIds(req.body.sharedBranchIds);
             const disabledBranchIds = parseBranchIds(req.body.disabledBranchIds);
             const toppingIds = parseBranchIds(req.body.toppingIds);
@@ -188,6 +188,7 @@ export class MenuController {
                 name,
                 description,
                 price: Number(price),
+                discountPercentage: discountPercentage !== undefined ? Number(discountPercentage) : undefined,
                 category,
                 imageUrl,
                 branchId,
@@ -290,7 +291,7 @@ export class MenuController {
             }
 
             const { id } = req.params;
-            const { name, description, price, category, branchId } = req.body;
+            const { name, description, price, discountPercentage, category, branchId } = req.body;
             const file = (req as AuthRequest & { file?: Express.Multer.File }).file;
             const hasSharedBranchIds = Object.prototype.hasOwnProperty.call(req.body, 'sharedBranchIds');
             const hasDisabledBranchIds = Object.prototype.hasOwnProperty.call(req.body, 'disabledBranchIds');
@@ -331,6 +332,7 @@ export class MenuController {
                 name,
                 description,
                 price: price !== undefined ? Number(price) : undefined,
+                discountPercentage: discountPercentage !== undefined ? Number(discountPercentage) : undefined,
                 category,
                 imageUrl,
                 isAvailable,

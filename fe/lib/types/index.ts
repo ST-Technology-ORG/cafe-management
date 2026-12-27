@@ -106,7 +106,11 @@ export interface MenuItem {
     id: string;
     name: string;
     description?: string;
+    /** What the customer pays, after the discount on the dish. */
     price: number;
+    /** The price before that discount. */
+    regularPrice: number;
+    discountPercentage: number;
     category?: string;
     imageUrl?: string;
     sharedBranchIds?: string[];
@@ -124,6 +128,7 @@ export interface CreateMenuItemData {
     name: string;
     description?: string;
     price: number;
+    discountPercentage?: number;
     category: string;
     imageFile?: File | null;
     available: boolean;
@@ -164,6 +169,7 @@ export enum OrderStatus {
 export enum OrderType {
     DINE_IN = 'DINE_IN',
     TAKEAWAY = 'TAKEAWAY',
+    DELIVERY = 'DELIVERY',
 }
 
 export enum PaymentMethod {
@@ -198,6 +204,9 @@ export interface Order {
     paymentMethod?: PaymentMethod;
     /** When staff confirmed the money. An order can be served but not paid. */
     paidAt?: string | null;
+    /** People a dine-in order was for, when staff entered it. */
+    guestCount?: number | null;
+    deliveryAddress?: string | null;
     customerName?: string;
     customerPhone?: string;
     subtotalAmount: number;
@@ -222,6 +231,8 @@ export interface CreateOrderData {
     orderType?: OrderType;
     paymentMethod?: PaymentMethod;
     discountPercentage?: number;
+    guestCount?: number;
+    deliveryAddress?: string;
     items: {
         menuItemId: string;
         quantity: number;

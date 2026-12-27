@@ -1,4 +1,5 @@
-import { PaymentMethod } from '@prisma/client';
+import { OrderType, PaymentMethod } from '@prisma/client';
+import { salePrice } from '../menu/menu.service';
 import prisma from '../../config/database';
 import { TokenManager } from '../../utils/token';
 import { deductOrderStock } from '../../utils/stock';
@@ -32,10 +33,12 @@ export class OrderService {
             customerName?: string;
             customerPhone?: string;
             deviceId?: string;
-            orderType?: 'DINE_IN' | 'TAKEAWAY';
+            orderType?: OrderType;
             paymentMethod?: PaymentMethod;
             discountPercentage?: number;
             tableId?: string;
+            guestCount?: number;
+            deliveryAddress?: string;
         },
         tenantId?: string
     ) {
@@ -91,13 +94,14 @@ export class OrderService {
                 throw new Error(`Menu item ${item.menuItemId} not found`);
             }
 
-            const itemTotal = Number(menuItem.price) * item.quantity;
+            const price = salePrice(menuItem);
+            const itemTotal = price * item.quantity;
             subtotalAmount += itemTotal;
 
             return {
                 menuItemId: item.menuItemId,
                 quantity: item.quantity,
-                price: menuItem.price,
+                price,
             };
         });
 
@@ -107,8 +111,9 @@ export class OrderService {
         const totalAmount = roundCurrency(Math.max(subtotalAmount - discountAmount, 0));
 
         // Generate token only for dine-in orders
-        const isTakeaway = data.orderType === 'TAKEAWAY';
-        const tokenNumber = isTakeaway ? null : await TokenManager.generateToken(data.branchId);
+        const orderType = data.orderType ?? 'DINE_IN';
+        const isDineIn = orderType === 'DINE_IN';
+        const tokenNumber = !isDineIn ? null : await TokenManager.generateToken(data.branchId);
 
         // Create order with items
         const order = await prisma.order.create({
@@ -116,7 +121,9 @@ export class OrderService {
                 branchId: data.branchId,
                 tenantId: branch.tenantId,
                 tokenNumber,
-                orderType: isTakeaway ? 'TAKEAWAY' : 'DINE_IN',
+                orderType,
+                guestCount: isDineIn ? data.guestCount : undefined,
+                deliveryAddress: orderType === 'DELIVERY' ? data.deliveryAddress : undefined,
                 subtotalAmount,
                 totalAmount,
                 discountPercentage,
@@ -360,6 +367,73 @@ export class OrderService {
             orderBy: { createdAt: 'asc' },
         });
         return orders.sort((a, b) => Number(b.status === 'COMPLETED') - Number(a.status === 'COMPLETED'));
+    }
+
+    /**
+     * The orders that share one bill with this one: everything still unpaid at the same table, or,
+     * once paid, what was paid together. An order without a table is a bill of its own.
+     */
+    static async billOrders(id: string, scope: { tenantId: string; branchIds?: string[] }) {
+        const include = { orderItems: { include: { menuItem: { include: { branch: true } } } }, branch: true, table: true };
+        const where = { tenantId: scope.tenantId, ...(scope.branchIds && { branchId: { in: scope.branchIds } }) };
+        const order = await prisma.order.findFirst({ where: { ...where, id }, include });
+        if (!order) throw new Error('Order not found');
+        if (!order.tableId || order.status === 'CANCELLED') return [order];
+        return prisma.order.findMany({
+            where: { ...where, tableId: order.tableId, paidAt: order.paidAt, status: { not: 'CANCELLED' } },
+            include,
+            orderBy: { createdAt: 'asc' },
+        });
+    }
+
+    /** Orders chosen for one bill. All must exist, be in one branch and be within reach of this person. */
+    static async ordersForBill(ids: unknown, scope: { tenantId: string; branchIds?: string[] }) {
+        if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100 || !ids.every((id) => typeof id === 'string')) throw new Error('Choose the orders to pay');
+        const unique = [...new Set(ids as string[])];
+        const orders = await prisma.order.findMany({
+            where: { id: { in: unique }, tenantId: scope.tenantId, ...(scope.branchIds && { branchId: { in: scope.branchIds } }) },
+            include: { orderItems: { include: { menuItem: { include: { branch: true } } } }, branch: true, table: true },
+            orderBy: { createdAt: 'asc' },
+        });
+        if (orders.length !== unique.length) throw new Error('Order not found');
+        if (new Set(orders.map((order) => order.branchId)).size > 1) throw new Error('These orders are from different branches');
+        return orders;
+    }
+
+    /** What an order costs with this discount; undefined keeps the discount it already has. */
+    static withDiscount<T extends { subtotalAmount: unknown; totalAmount: unknown; discountPercentage: unknown; discountAmount: unknown }>(order: T, percent?: number) {
+        const subtotalAmount = Number(order.subtotalAmount);
+        if (percent === undefined)
+            return { subtotalAmount, totalAmount: Number(order.totalAmount), discountPercentage: Number(order.discountPercentage), discountAmount: Number(order.discountAmount) };
+        const discountPercentage = normalizeDiscountPercentage(percent);
+        const discountAmount = roundCurrency(subtotalAmount * (discountPercentage / 100));
+        return { subtotalAmount, discountPercentage, discountAmount, totalAmount: roundCurrency(Math.max(subtotalAmount - discountAmount, 0)) };
+    }
+
+    /** Takes one payment, with one discount, for several orders. Either all of them are paid or none. */
+    static async payBill(
+        ids: unknown,
+        payment: { method: PaymentMethod; userId: string; discountPercentage?: number },
+        scope: { tenantId: string; branchIds?: string[] }
+    ) {
+        const orders = await this.ordersForBill(ids, scope);
+        const paidAt = new Date();
+        await prisma.$transaction(
+            async (tx) => {
+                for (const order of orders) {
+                    const { discountPercentage, discountAmount, totalAmount } = this.withDiscount(order, payment.discountPercentage);
+                    // The conditions are in the update itself, so two people cannot take the same payment twice.
+                    const { count } = await tx.order.updateMany({
+                        where: { id: order.id, tenantId: scope.tenantId, paidAt: null, status: { not: 'CANCELLED' } },
+                        data: { paidAt, paidBy: payment.userId, paymentMethod: payment.method, discountPercentage, discountAmount, totalAmount },
+                    });
+                    if (count === 0) throw new Error('Part of this bill was already paid or cancelled. Open it again.');
+                }
+            },
+            { maxWait: 10_000, timeout: 20_000 }
+        );
+        syncBooksSoon(scope.tenantId);
+        return this.ordersForBill(ids, scope);
     }
 
     /** Records (or undoes, with no method) that the money for an order was received. */

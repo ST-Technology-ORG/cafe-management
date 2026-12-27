@@ -143,6 +143,8 @@ model MenuItem {
   name              String
   description       String?
   price             Decimal     @db.Decimal(10, 2)
+  /// Percent off the price, set by the owner. Customers pay the reduced price.
+  discountPercentage Decimal    @default(0) @db.Decimal(5, 2)
   category          String?
   imageUrl          String?
   isAvailable       Boolean     @default(true)
@@ -208,6 +210,9 @@ model Order {
   orderType                  OrderType     @default(DINE_IN)
   paymentMethod              PaymentMethod @default(CASH_PAYMENT)
   tableId                    String?
+  /// People served by a dine-in order; null when nobody entered it.
+  guestCount                 Int?
+  deliveryAddress            String?
   table                      Table?        @relation(fields: [tableId], references: [id])
   branch                     Branch        @relation(fields: [branchId], references: [id])
   tenant                     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -564,6 +569,7 @@ enum UserRole {
 enum OrderType {
   DINE_IN
   TAKEAWAY
+  DELIVERY
 }
 
 enum PaymentMethod {
