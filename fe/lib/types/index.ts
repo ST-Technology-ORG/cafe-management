@@ -16,6 +16,14 @@ export interface User {
     branchIds?: string[];
     branches?: Branch[];
     tenantId: string;
+    /** Manages every cafe from /platform, instead of one cafe. */
+    platformAdmin?: boolean;
+    /** SUPPORT can look and help, but not change money or access. */
+    platformRole?: 'OWNER' | 'SUPPORT';
+    twoFactor?: boolean;
+    mustSetUpTwoFactor?: boolean;
+    /** A platform admin looking at this cafe. Nothing can be changed. */
+    viewing?: boolean;
     /** What the owner allows this person's role to do. */
     permissions?: string[];
     createdAt: string;
@@ -26,6 +34,12 @@ export interface AuthResponse {
     accessToken: string;
     refreshToken: string;
     user: User;
+}
+
+/** The password was right, and a code is needed as well. */
+export interface CodeNeeded {
+    twoFactorRequired: true;
+    challenge: string;
 }
 
 export interface LoginCredentials {

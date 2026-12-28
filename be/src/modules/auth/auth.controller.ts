@@ -6,6 +6,8 @@ import { mailer } from '../../utils/mailer';
 import { body, validationResult } from 'express-validator';
 import { recordActivity } from '../../utils/activity';
 import { safeErrorMessage } from '../../utils/errors';
+import { SUSPENDED } from '../../utils/suspension';
+import { TooManyCodes, TwoFactorNeeded } from '../../utils/two-factor';
 
 const isDatabaseUnavailableError = (error: unknown) => {
     if (error instanceof Prisma.PrismaClientInitializationError) {
@@ -32,6 +34,10 @@ const getAuthErrorResponse = (error: unknown, fallbackMessage: string) => {
 
     if (error instanceof Error && error.message === 'Invalid credentials') {
         return { status: 401, error: error.message };
+    }
+
+    if (error instanceof Error && error.message === SUSPENDED) {
+        return { status: 403, error: error.message };
     }
 
     return {
@@ -76,8 +82,21 @@ export class AuthController {
 
             res.json(result);
         } catch (error) {
+            if (error instanceof TwoFactorNeeded) return res.json({ twoFactorRequired: true, challenge: error.challenge });
             const { status, error: message } = getAuthErrorResponse(error, 'Login failed');
             res.status(status).json({ error: message });
+        }
+    }
+
+    static async loginWithCode(req: Request, res: Response) {
+        try {
+            const result = await AuthService.loginWithCode(req.body?.challenge, req.body?.code);
+            void recordActivity({ tenantId: result.user.tenantId, userId: result.user.id, area: 'signin', summary: 'Signed in with a code' });
+            res.json(result);
+        } catch (error) {
+            if (error instanceof TooManyCodes) return res.status(429).json({ error: error.message });
+            const { status, error: message } = getAuthErrorResponse(error, 'Login failed');
+            res.status(status === 500 ? 401 : status).json({ error: message });
         }
     }
 
@@ -153,7 +172,7 @@ export class AuthController {
                 return res.status(401).json({ error: 'Unauthorized' });
             }
 
-            const result = await AuthService.getMe(req.user.id);
+            const result = req.user.viewSession ? await AuthService.getViewer(req.user.id, req.user.tenantId) : await AuthService.getMe(req.user.id);
             res.json(result);
         } catch (error) {
             const { status, error: message } = getAuthErrorResponse(error, 'Failed to fetch profile');

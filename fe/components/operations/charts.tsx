@@ -117,6 +117,29 @@ export function SalesChart({ points, label = dayLabel, start = 'sales' }: { poin
     );
 }
 
+/** One number for each month, such as income or new cafes. `month` is 'YYYY-MM'. */
+export function MonthChart({ title, points, money }: { title: string; points: { month: string; value: number }[]; money?: boolean }) {
+    const [active, setActive] = useState<Bar | null>(null);
+    const name = (month: string, year: 'numeric' | undefined) => new Date(`${month}-01T00:00`).toLocaleDateString('en-GB', { month: 'short', year });
+    const format = (value: number) => (money ? formatRs(value) : value.toLocaleString('en-IN'));
+    return (
+        <section className="panel flex min-w-0 flex-col">
+            <header className="border-b border-[#e5e8ec] px-4 py-3">
+                <h2 className="text-[15px] font-semibold">{title}</h2>
+                <p className="text-[13px] text-[#5b6472]" aria-live="polite">{active?.title ?? `${format(points.reduce((sum, point) => sum + point.value, 0))} in ${points.length} months`}</p>
+            </header>
+            <Bars
+                bars={points.map((point) => ({ key: point.month, label: name(point.month, undefined), title: `${name(point.month, 'numeric')}: ${format(point.value)}`, values: [point.value] }))}
+                series={['bg-brand-500']}
+                minimumStep={money ? 25 : 1}
+                short={money ? METRICS.sales.short : compact}
+                exact={format}
+                onActive={setActive}
+            />
+        </section>
+    );
+}
+
 export { countOrders };
 
 export const hourLabel = (hour: number | string) => {

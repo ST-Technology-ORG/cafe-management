@@ -1,0 +1,72 @@
+'use client';
+
+import { useState } from 'react';
+import LoadState from '@/components/operations/LoadState';
+import { DataTable, PageHeader, RowButton } from '@/components/operations/ui';
+import { Field, FormDialog, useFullAccess } from '@/components/platform/ui';
+import Badge from '@/components/ui/Badge';
+import Button from '@/components/ui/Button';
+import { Plan, PlanInput, platformService } from '@/lib/api/platform-service';
+import { useLoad } from '@/lib/hooks/use-load';
+import { toast } from '@/lib/store/toast-store';
+import { formatRs } from '@/lib/utils/currency';
+
+const NUMBERS = [
+    { key: 'monthlyPrice', label: 'Price for a month (Rs.)', hint: 'Empty = not sold by the month.', min: 0, step: 0.01 },
+    { key: 'yearlyPrice', label: 'Price for a year (Rs.)', hint: 'Empty = not sold by the year.', min: 0, step: 0.01 },
+    { key: 'branchesLimit', label: 'Branches', hint: 'Empty = no limit.', min: 1, step: 1 },
+    { key: 'seatsLimit', label: 'Staff accounts', hint: 'Empty = no limit.', min: 1, step: 1 },
+    { key: 'menuItemsLimit', label: 'Menu items', hint: 'Empty = no limit.', min: 1, step: 1 },
+] as const;
+
+function PlanForm({ plan, onClose, onSaved }: { plan: Plan | null; onClose: () => void; onSaved: () => void }) {
+    const [form, setForm] = useState<PlanInput>(() => ({
+        name: plan?.name ?? '',
+        isActive: plan?.isActive ?? true,
+        ...(Object.fromEntries(NUMBERS.map(({ key }) => [key, String(plan?.[key] ?? '')])) as Record<(typeof NUMBERS)[number]['key'], string>),
+    }));
+    return (
+        <FormDialog title={plan ? `Edit ${plan.name}` : 'New plan'} action="Save plan" onClose={onClose} onSave={async () => { await platformService.savePlan(plan?.id ?? null, form); toast.success('Plan saved'); onSaved(); }}>
+            {Boolean(plan?.cafes) && <p className="rounded-lg bg-[#fff0c2] p-3 text-[#6e4a00]">{plan!.cafes} {plan!.cafes === 1 ? 'cafe is' : 'cafes are'} on this plan. New limits count for them right away, and the new price from their next payment.</p>}
+            <Field label="Name" required maxLength={40} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+            {NUMBERS.map(({ key, ...field }) => <Field key={key} type="number" {...field} value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />)}
+            {plan?.slug === 'starter'
+                ? <p>New cafes start on this plan, so it is always offered.</p>
+                : <label className="flex items-center gap-2"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} /> Offer this plan to cafes</label>}
+        </FormDialog>
+    );
+}
+
+export default function PlatformPlansPage() {
+    const fullAccess = useFullAccess();
+    const { data, failed, reload } = useLoad(() => platformService.plans(), []);
+    const [editing, setEditing] = useState<Plan | 'new' | null>(null);
+    const price = (value: number | null) => (value === null ? 'Not sold' : formatRs(value));
+
+    return (
+        <>
+            <PageHeader title="Plans" description="What cafes can choose, what it costs, and what it allows.">
+                {fullAccess && <Button size="sm" onClick={() => setEditing('new')}>New plan</Button>}
+            </PageHeader>
+            {!data ? <LoadState failed={failed} onRetry={() => void reload()} /> : (
+                <div className="panel">
+                    <DataTable
+                        rows={data}
+                        empty="No plans yet."
+                        columns={[
+                            { label: 'Plan', render: (plan) => <>{plan.name} {!plan.isActive && <Badge>Not offered</Badge>}</> },
+                            { label: 'Month', numeric: true, render: (plan) => price(plan.monthlyPrice) },
+                            { label: 'Year', numeric: true, render: (plan) => price(plan.yearlyPrice) },
+                            { label: 'Branches', numeric: true, render: (plan) => plan.branchesLimit ?? 'No limit' },
+                            { label: 'Staff', numeric: true, render: (plan) => plan.seatsLimit ?? 'No limit' },
+                            { label: 'Menu items', numeric: true, render: (plan) => plan.menuItemsLimit ?? 'No limit' },
+                            { label: 'Cafes on it', numeric: true, render: (plan) => plan.cafes ?? 0 },
+                        ]}
+                        actions={fullAccess ? (plan) => <RowButton onClick={() => setEditing(plan)}>Edit</RowButton> : undefined}
+                    />
+                </div>
+            )}
+            {editing && <PlanForm plan={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void reload(); }} />}
+        </>
+    );
+}

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { VoiceController, voiceRateLimit } from './voice.controller';
 import { HOST_NAME } from './engines/claude-cli.engine';
+import { requireOpenCafe } from '../../utils/suspension';
 
 const router: Router = Router();
 
@@ -10,6 +11,6 @@ router.get('/config', (_req, res) => {
 });
 
 // Public: customers talk to the assistant from the QR menu page.
-router.post('/:branchId/assist', voiceRateLimit, VoiceController.assistValidation, VoiceController.assist);
+router.post('/:branchId/assist', voiceRateLimit, requireOpenCafe((req) => req.params.branchId), VoiceController.assistValidation, VoiceController.assist);
 
 export default router;

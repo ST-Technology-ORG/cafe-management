@@ -14,9 +14,11 @@ interface ProtectedRouteProps {
         | 'EMPLOYEE'
         | 'SUPER_ADMIN'
         | Array<'ADMIN' | 'MANAGER' | 'EMPLOYEE' | 'SUPER_ADMIN'>;
+    /** The pages that manage every cafe. Platform admins see only these, and nobody else does. */
+    platform?: boolean;
 }
 
-export default function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) {
+export default function ProtectedRoute({ children, requiredRole, platform = false }: ProtectedRouteProps) {
     const router = useRouter();
     const { isAuthenticated, user, accessToken, refreshToken, hasHydrated, setHasHydrated } = useAuthStore();
     const allowedRoles = useMemo(() => {
@@ -25,6 +27,7 @@ export default function ProtectedRoute({ children, requiredRole }: ProtectedRout
         return null;
     }, [requiredRole]);
     const allowedRolesKey = allowedRoles?.join(',') || '';
+    const wrongArea = Boolean(user?.platformAdmin) !== platform;
 
     logger.debug('🔒 [ProtectedRoute] Render:', {
         hasHydrated,
@@ -109,6 +112,11 @@ export default function ProtectedRoute({ children, requiredRole }: ProtectedRout
 
         logger.debug('✅ [ProtectedRoute] Authenticated!');
 
+        if (wrongArea) {
+            router.replace(user?.platformAdmin ? '/platform' : '/');
+            return;
+        }
+
         if (allowedRoles && (!user?.role || !allowedRoles.includes(user.role))) {
             logger.debug('⚠️ [ProtectedRoute] Role mismatch:', {
                 required: allowedRoles,
@@ -129,11 +137,12 @@ export default function ProtectedRoute({ children, requiredRole }: ProtectedRout
             return;
         }
 
-    }, [isAuthenticated, user, router, hasHydrated, allowedRolesKey, allowedRoles]);
+    }, [isAuthenticated, user, router, hasHydrated, allowedRolesKey, allowedRoles, wrongArea]);
 
     const isAuthorized =
         hasHydrated &&
         isAuthenticated &&
+        !wrongArea &&
         (!allowedRoles || (user?.role ? allowedRoles.includes(user.role) : false));
 
     if (!isAuthorized) {

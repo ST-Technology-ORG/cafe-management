@@ -4,11 +4,12 @@ import { authenticate } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
 import { logged, rupees } from '../../utils/activity';
 import { orderName } from '../../utils/pdf';
+import { requireOpenCafe } from '../../utils/suspension';
 
 const router: Router = Router();
 
 // Public route for customers to create orders
-router.post('/', OrderController.createOrderValidation, OrderController.createOrder);
+router.post('/', requireOpenCafe((req) => req.body?.branchId), OrderController.createOrderValidation, OrderController.createOrder);
 
 // Public routes to get orders (for customer)
 router.get('/device/:deviceId', OrderController.listOrdersByDevice);

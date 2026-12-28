@@ -16,6 +16,9 @@ import { STARTER_IMAGES_PATH } from './modules/operations/starter-catalog';
 import accountingRoutes from './modules/accounting/accounting.routes';
 import loyaltyRoutes from './modules/loyalty/loyalty.routes';
 import settingsRoutes from './modules/settings/settings.routes';
+import platformRoutes from './modules/platform/platform.routes';
+import cafeRoutes from './modules/platform/cafe.routes';
+import { startBilling } from './modules/platform/billing';
 
 dotenv.config();
 
@@ -114,6 +117,8 @@ app.use('/api/operations', operationsRoutes);
 app.use('/api/accounting', accountingRoutes);
 app.use('/api/loyalty', loyaltyRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/platform', platformRoutes);
+app.use('/api/cafe', cafeRoutes);
 
 // Error handling middleware. Never leaks raw ORM errors, stack traces or file
 // paths to clients; known database errors are mapped to friendly messages.
@@ -154,6 +159,7 @@ app.use((req, res) => {
 });
 
 app.listen(PORT, () => {
+    startBilling();
     console.log(`🚀 Server is running on http://localhost:${PORT}`);
     console.log(`📝 Health check: http://localhost:${PORT}/health`);
 });

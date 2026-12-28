@@ -39,7 +39,19 @@ This seed creates a SaaS-ready baseline:
 - **Menu Items**: 13 across both branches
 - **Orders**: 2 sample orders (one completed, one cancellation_pending)
 
-> Note: A SUPER_ADMIN account is **not** seeded by default. To add one, create a user with role `SUPER_ADMIN` (and a tenantId for now) via the database or an admin-only endpoint.
+### Super admin (manages every cafe)
+The seed does not make one, and no page or API can. Run this and answer the questions:
+```bash
+pnpm super-admin                          # on your machine
+node dist/scripts/create-super-admin.js   # inside the deployed backend container
+```
+It uses the database in `DATABASE_URL`. The account signs in on the normal page and lands on `/platform`: income and cafes at risk, plans and payments, suspending, helping owners sign in, looking at a cafe read-only, announcements, and downloading or deleting a cafe.
+
+- Add `--support` to make an account that can look and help, but not change money or access.
+- Lost the phone and the recovery codes? `pnpm super-admin:reset-2fa name@example.com` (`node dist/scripts/reset-two-factor.js` in the container).
+- Payment reminders and automatic suspension are checked every hour in production only. `BILLING_JOB=on` or `off` overrides that. Reminders need the SMTP settings.
+
+ Giving a cafe's user the role `SUPER_ADMIN` in the database does **not** give this access.
 
 ### 5. Start Backend Server
 ```bash

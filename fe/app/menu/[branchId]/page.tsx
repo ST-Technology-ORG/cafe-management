@@ -99,7 +99,8 @@ function PublicMenuPageContent() {
             setMenuItems([]);
             setSelectedCategory('ALL');
             setToast({
-                message: 'Failed to load menu. Please check the URL or try again.',
+                // 403 is a suspended cafe: trying again does not help, so say what the server says.
+                message: (error as { status?: number }).status === 403 ? (error as Error).message : 'Failed to load menu. Please check the URL or try again.',
                 type: 'error',
                 isVisible: true,
             });

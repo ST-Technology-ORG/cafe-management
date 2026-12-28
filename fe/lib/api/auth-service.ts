@@ -1,9 +1,14 @@
 import apiClient from './api-client';
-import { AuthResponse, LoginCredentials, SignupData, User } from '../types';
+import { AuthResponse, CodeNeeded, LoginCredentials, SignupData, User } from '../types';
 
 export const authService = {
-    async login(credentials: LoginCredentials): Promise<AuthResponse> {
-        const response = await apiClient.post<AuthResponse>('/auth/login', credentials);
+    async login(credentials: LoginCredentials): Promise<AuthResponse | CodeNeeded> {
+        const response = await apiClient.post<AuthResponse | CodeNeeded>('/auth/login', credentials);
+        return response.data;
+    },
+
+    async loginWithCode(challenge: string, code: string): Promise<AuthResponse> {
+        const response = await apiClient.post<AuthResponse>('/auth/login/code', { challenge, code });
         return response.data;
     },
 

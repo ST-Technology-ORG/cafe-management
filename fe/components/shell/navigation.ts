@@ -94,6 +94,7 @@ const items: NavItem[] = [
             { name: 'Bills & Printing', href: '/admin/settings/printing', needs: 'printing' },
             { name: 'User Roles', href: '/admin/settings/roles', roles: admins },
             { name: 'Activity Log', href: '/admin/settings/activity', roles: admins },
+            { name: 'Plan & Billing', href: '/admin/settings/billing', roles: admins },
         ],
     },
 ];

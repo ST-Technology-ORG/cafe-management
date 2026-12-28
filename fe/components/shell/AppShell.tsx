@@ -11,6 +11,7 @@ import { userCan } from '@/lib/hooks/use-can';
 import { useLowStock } from '@/lib/hooks/useLowStock';
 import Icon from './Icon';
 import MenuSearch from './MenuSearch';
+import Notices from './Notices';
 import { navigationFor, pageTitle } from './navigation';
 import Sidebar from './Sidebar';
 
@@ -20,7 +21,7 @@ const isLargeScreen = () => window.matchMedia('(min-width: 1024px)').matches;
 export default function AppShell({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const router = useRouter();
-    const { user, logout, selectedBranchId, setSelectedBranchId, refreshUser, hasHydrated } = useAuthStore();
+    const { user, logout, selectedBranchId, setSelectedBranchId, refreshUser, hasHydrated, stopView } = useAuthStore();
     // Large screens: the drawer pushes the page, folds to icons and stays as the user left it. Small ones: it slides over the page.
     const { drawerOpen, setDrawerOpen } = useSidebarStore();
     const [menuOpen, setMenuOpen] = useState(false);
@@ -74,6 +75,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }, [menuOpen]);
 
     const handleLogout = () => {
+        if (user?.viewing) {
+            stopView();
+            router.push('/platform/cafes');
+            return;
+        }
         logout();
         router.push('/login');
     };
@@ -155,6 +161,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         )}
                     </header>
                 )}
+                {user && <Notices user={user} onStopView={handleLogout} />}
                 <main className={isPos ? '' : 'p-4 lg:p-5'}>
                     <div key={`${pathname}:${selectedBranchId || 'all'}`} className={isPos ? '' : 'mx-auto max-w-[1500px]'}>
                         {children}

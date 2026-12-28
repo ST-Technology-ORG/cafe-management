@@ -9,37 +9,47 @@ datasource db {
 }
 
 model Tenant {
-  id            String              @id @default(uuid())
-  name          String
-  slug          String              @unique
-  planId        String?
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @updatedAt
-  branches      Branch[]
-  categories    Category[]
-  menuItems     MenuItem[]
-  orders        Order[]
-  subscriptions Subscription[]
-  tables        Table[]
-  users         User[]
-  suppliers     Supplier[]
-  inventory     InventoryItem[]
-  purchases     Purchase[]
-  recipes       Recipe[]
-  reservations  Reservation[]
-  expenses      Expense[]
-  offers        Offer[]
-  accounting    AccountingSettings?
-  accounts      Account[]
-  journal       JournalEntry[]
-  stockMoves    StockMovement[]
-  cashCounts    CashCount[]
-  activity      ActivityLog[]
-  permissions   PermissionChange[]
-  printSettings PrintSettings[]
-  loyalty       LoyaltyProgram?
-  loyaltyCards  LoyaltyCard[]
-  loyaltyEvents LoyaltyEvent[]
+  id              String              @id @default(uuid())
+  name            String
+  slug            String              @unique
+  planId          String?
+  /// Set while the platform owner has this cafe suspended: nobody can sign in and customers cannot order.
+  suspendedAt     DateTime?
+  suspendReason   String?
+  /// MANUAL or UNPAID. Recording a payment lifts only an UNPAID one.
+  suspendKind     String?
+  /// The plan the owner asked for, until a platform admin answers.
+  requestedPlanId String?
+  requestedPlanAt DateTime?
+  /// The hidden home of platform admins, not a cafe. Only the create-super-admin script sets it.
+  isPlatform      Boolean             @default(false)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  branches        Branch[]
+  categories      Category[]
+  menuItems       MenuItem[]
+  orders          Order[]
+  subscriptions   Subscription[]
+  tables          Table[]
+  users           User[]
+  suppliers       Supplier[]
+  inventory       InventoryItem[]
+  purchases       Purchase[]
+  recipes         Recipe[]
+  reservations    Reservation[]
+  expenses        Expense[]
+  offers          Offer[]
+  accounting      AccountingSettings?
+  accounts        Account[]
+  journal         JournalEntry[]
+  stockMoves      StockMovement[]
+  cashCounts      CashCount[]
+  activity        ActivityLog[]
+  permissions     PermissionChange[]
+  printSettings   PrintSettings[]
+  loyalty         LoyaltyProgram?
+  loyaltyCards    LoyaltyCard[]
+  loyaltyEvents   LoyaltyEvent[]
 }
 
 model Plan {
@@ -49,6 +59,11 @@ model Plan {
   branchesLimit  Int?
   seatsLimit     Int?
   menuItemsLimit Int?
+  /// null = not sold for that period.
+  monthlyPrice   Decimal?       @db.Decimal(10, 2)
+  yearlyPrice    Decimal?       @db.Decimal(10, 2)
+  /// A retired plan stays with the cafes on it, but nobody can move to it.
+  isActive       Boolean        @default(true)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   subscriptions  Subscription[]
@@ -60,7 +75,11 @@ model Subscription {
   planId      String
   status      SubscriptionStatus @default(ACTIVE)
   startedAt   DateTime           @default(now())
+  /// Paid (or on trial) until this moment, the start of a day in Nepal. null = never due.
   renewsAt    DateTime?
+  isTrial     Boolean            @default(false)
+  /// Which reminder was last emailed, and for which due date, so none is sent twice.
+  reminderKey String?
   cancelledAt DateTime?
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
@@ -88,6 +107,15 @@ model User {
   /// Sessions started before this are refused.
   passwordChangedAt DateTime?
   passwordResets    PasswordReset[]
+  /// OWNER or SUPPORT. Only means something inside the platform tenant.
+  platformRole      String?
+  /// Encrypted. It counts only once twoFactorAt is set.
+  twoFactorSecret   String?
+  twoFactorAt       DateTime?
+  /// The time step of the last code used, so a code works once.
+  twoFactorStep     Int?
+  /// Hashes; each is removed when used.
+  recoveryCodes     String[]        @default([])
 
   @@index([email])
   @@index([tenantId])
@@ -632,6 +660,89 @@ model ActivityLog {
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, createdAt])
+}
+
+/// What platform admins did. It has no relation to the cafe or the admin, so it outlives both.
+model PlatformActivity {
+  id         String   @id @default(uuid())
+  userId     String
+  userName   String
+  tenantId   String?
+  tenantName String?
+  action     String
+  summary    String
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([tenantId, createdAt])
+}
+
+/// Money a cafe paid for its plan. No relation to the cafe, so the income stays after a cafe is deleted.
+model SubscriptionPayment {
+  id               String    @id @default(uuid())
+  /// Made by the page for each form, so a double click cannot record it twice.
+  requestKey       String    @unique
+  tenantId         String
+  tenantName       String
+  planName         String
+  amount           Decimal   @db.Decimal(10, 2)
+  /// CASH, BANK, ESEWA, KHALTI, FONEPAY or OTHER
+  method           String
+  months           Int
+  reference        String?
+  note             String?
+  paidOn           DateTime  @db.Date
+  periodStart      DateTime
+  periodEnd        DateTime
+  /// What the due date was before, to put it back if this payment is voided.
+  previousRenewsAt DateTime?
+  previousIsTrial  Boolean   @default(false)
+  recordedBy       String
+  createdAt        DateTime  @default(now())
+  voidedAt         DateTime?
+  voidReason       String?
+
+  @@index([tenantId, createdAt])
+  @@index([paidOn])
+}
+
+/// One row, id 1.
+model PlatformSettings {
+  id               Int      @id @default(1)
+  /// 0 = new cafes are free until a due date is set.
+  trialDays        Int      @default(14)
+  graceDays        Int      @default(7)
+  reminderDays     Int      @default(7)
+  /// Off = overdue cafes are only listed, and a person decides.
+  autoSuspend      Boolean  @default(false)
+  requireTwoFactor Boolean  @default(false)
+  /// How owners reach us, shown next to billing messages.
+  supportContact   String?
+  updatedAt        DateTime @updatedAt
+}
+
+/// A banner inside the cafes' own screens.
+model Announcement {
+  id        String    @id @default(uuid())
+  message   String
+  /// INFO or WARNING
+  tone      String    @default("INFO")
+  /// Empty = every cafe.
+  tenantIds String[]  @default([])
+  startsAt  DateTime  @default(now())
+  endsAt    DateTime?
+  createdBy String
+  createdAt DateTime  @default(now())
+}
+
+/// A platform admin looking at a cafe's screens. Its token can only read, and stops working with this row.
+model ViewSession {
+  id        String    @id @default(uuid())
+  userId    String
+  tenantId  String
+  expiresAt DateTime
+  endedAt   DateTime?
+  createdAt DateTime  @default(now())
 }
 
 /// A permission the owner switched away from its default for a role.
