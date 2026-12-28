@@ -24,6 +24,24 @@ const registerLimiter = rateLimit({
     message: { error: 'Too many sign-up attempts. Please try again later.' },
 });
 
+// Each account has its own, stricter limit in password-reset.ts.
+const forgotLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please wait a few minutes and try again.' },
+});
+
+const resetLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    message: { error: 'Too many attempts. Please wait a few minutes and try again.' },
+});
+
 router.post('/login', authLimiter, AuthController.loginValidation, AuthController.login);
 router.post(
     '/register',
@@ -31,6 +49,8 @@ router.post(
     AuthController.registerValidation,
     AuthController.register
 );
+router.post('/forgot-password', forgotLimiter, AuthController.forgotPasswordValidation, AuthController.forgotPassword);
+router.post('/reset-password', resetLimiter, AuthController.resetPasswordValidation, AuthController.resetPassword);
 router.post('/refresh-token', authLimiter, AuthController.refreshToken);
 router.get('/me', authenticate, AuthController.getMe);
 router.post('/logout', AuthController.logout);

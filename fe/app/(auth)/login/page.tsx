@@ -103,6 +103,9 @@ export default function LoginPage() {
                             {...register('password')}
                             error={errors.password?.message}
                         />
+                        <p className="text-right text-sm">
+                            <Link href="/forgot-password" className="font-semibold text-brand-600">Forgot password?</Link>
+                        </p>
 
                         <Button
                             type="submit"

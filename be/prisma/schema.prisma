@@ -72,22 +72,37 @@ model Subscription {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  email        String   @unique
-  password     String
-  name         String
-  imageUrl     String?
-  role         UserRole
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  refreshToken String?
-  isActive     Boolean  @default(true)
-  tenantId     String
-  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branches     Branch[] @relation("BranchToUser")
+  id                String          @id @default(uuid())
+  email             String          @unique
+  password          String
+  name              String
+  imageUrl          String?
+  role              UserRole
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  refreshToken      String?
+  isActive          Boolean         @default(true)
+  tenantId          String
+  tenant            Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branches          Branch[]        @relation("BranchToUser")
+  /// Sessions started before this are refused.
+  passwordChangedAt DateTime?
+  passwordResets    PasswordReset[]
 
   @@index([email])
   @@index([tenantId])
+}
+
+/// One emailed "forgot password" link. Only the hash of its token is kept.
+model PasswordReset {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model Branch {

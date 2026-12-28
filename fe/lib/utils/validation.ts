@@ -7,6 +7,15 @@ export const loginSchema = z.object({
     password: z.string().min(6, 'Password must be at least 6 characters'),
 });
 
+export const forgotPasswordSchema = loginSchema.pick({ email: true });
+
+export const resetPasswordSchema = z
+    .object({
+        password: z.string().min(6, 'Password must be at least 6 characters').max(72, 'Password must be 72 characters or less'),
+        confirm: z.string(),
+    })
+    .refine((data) => data.password === data.confirm, { message: 'The passwords are not the same', path: ['confirm'] });
+
 // Public sign-up creates a new cafe owner (ADMIN) and a brand-new tenant on the
 // server. Role is never chosen by the client, so it is not part of this schema.
 export const registerSchema = z.object({

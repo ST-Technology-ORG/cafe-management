@@ -1,0 +1,84 @@
+import { createHash, randomBytes } from 'crypto';
+import bcrypt from 'bcryptjs';
+import prisma from '../../config/database';
+import { composeMail, mailer } from '../../utils/mailer';
+
+const LINK_MINUTES = 30;
+const MINUTE = 60_000;
+const MAX_LINKS_PER_HOUR = 5;
+
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** Emails a one-time link, or quietly does nothing if there is no such active user or they just got one. */
+export const requestPasswordReset = async (email: string) => {
+    const user = await prisma.user.findUnique({
+        where: { email: email.trim().toLowerCase() },
+        select: { id: true, name: true, email: true, isActive: true },
+    });
+    if (!user?.isActive) return;
+
+    const now = Date.now();
+    await prisma.passwordReset.deleteMany({ where: { userId: user.id, createdAt: { lt: new Date(now - 60 * MINUTE) } } });
+    const recent = await prisma.passwordReset.findMany({ where: { userId: user.id }, select: { createdAt: true } });
+    if (recent.length >= MAX_LINKS_PER_HOUR || recent.some(({ createdAt }) => now - createdAt.getTime() < MINUTE)) return;
+
+    const token = randomBytes(32).toString('base64url');
+    const { id } = await prisma.passwordReset.create({
+        data: { userId: user.id, tokenHash: hashToken(token), expiresAt: new Date(now + LINK_MINUTES * MINUTE) },
+    });
+
+    // After the #, so the token never reaches a server log on the way to the page.
+    const url = `${process.env.FRONTEND_URL || 'http://localhost:4000'}/reset-password#token=${token}`;
+    try {
+        await mailer.send({
+            to: user.email,
+            subject: 'Reset your password',
+            ...composeMail(
+                [
+                    `Hello ${user.name}, someone asked to reset the password of your Cafe Management account.`,
+                    `This link works once, for ${LINK_MINUTES} minutes.`,
+                    'If this was not you, ignore this email. Your password stays the same.',
+                ],
+                { label: 'Choose a new password', url }
+            ),
+        });
+    } catch (error) {
+        // So that trying again is not held back by a link that never arrived.
+        await prisma.passwordReset.deleteMany({ where: { id } });
+        throw error;
+    }
+};
+
+/** Changes the password and ends every session. Returns null if the link is unknown, used or too old. */
+export const resetPassword = async (token: string, password: string) => {
+    const tokenHash = hashToken(token);
+    const reset = await prisma.passwordReset.findUnique({
+        where: { tokenHash },
+        select: { expiresAt: true, user: { select: { id: true, tenantId: true, name: true, email: true, isActive: true } } },
+    });
+    if (!reset || reset.expiresAt <= new Date() || !reset.user.isActive) return null;
+    const { user } = reset;
+    const hashed = await bcrypt.hash(password, 10);
+
+    const changed = await prisma.$transaction(async (tx) => {
+        // Deleting is what claims the link, so two requests at once cannot both use it.
+        const { count } = await tx.passwordReset.deleteMany({ where: { tokenHash, expiresAt: { gt: new Date() } } });
+        if (!count) return false;
+        await tx.user.update({ where: { id: user.id }, data: { password: hashed, refreshToken: null, passwordChangedAt: new Date() } });
+        await tx.passwordReset.deleteMany({ where: { userId: user.id } });
+        return true;
+    });
+    if (!changed) return null;
+
+    mailer
+        .send({
+            to: user.email,
+            subject: 'Your password was changed',
+            ...composeMail([
+                `Hello ${user.name}, the password of your Cafe Management account was just changed, and every device was signed out.`,
+                'If this was not you, use "Forgot password?" on the sign-in page right away.',
+            ]),
+        })
+        .catch((error) => console.error('Could not send the password changed email', error));
+    return user;
+};

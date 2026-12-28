@@ -16,6 +16,12 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       FRONTEND_URL: ${FRONTEND_URL}
+      # Email (password reset)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       # Voice ordering assistant
       VOICE_AI_ENGINE: ${VOICE_AI_ENGINE:-claude-cli}
       VOICE_HOST_NAME: ${VOICE_HOST_NAME:-Aasha}

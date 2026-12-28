@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { AuthService } from './auth.service';
+import { requestPasswordReset, resetPassword } from './password-reset';
+import { mailer } from '../../utils/mailer';
 import { body, validationResult } from 'express-validator';
 import { recordActivity } from '../../utils/activity';
 import { safeErrorMessage } from '../../utils/errors';
@@ -97,6 +99,50 @@ export class AuthController {
             res.status(201).json(result);
         } catch (error) {
             const { status, error: message } = getAuthErrorResponse(error, 'Registration failed');
+            res.status(status).json({ error: message });
+        }
+    }
+
+    static forgotPasswordValidation = [body('email').isEmail().withMessage('Invalid email')];
+
+    static resetPasswordValidation = [
+        body('token').isString().notEmpty().withMessage('This link is not complete. Open it again from the email.'),
+        body('password')
+            .isString()
+            .isLength({ min: 6, max: 72 })
+            .withMessage('Password must be 6 to 72 characters'),
+    ];
+
+    static async forgotPassword(req: Request, res: Response) {
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({ errors: errors.array() });
+        }
+        if (!mailer.isConfigured()) {
+            console.error('Password reset was requested, but SMTP_HOST, SMTP_USER or SMTP_PASS is not set');
+            return res.status(503).json({ error: 'Password reset emails are not set up yet. Please contact support.' });
+        }
+
+        // Answered before looking the email up, so neither the answer nor its timing shows who has an account.
+        res.json({ message: 'If that email has an account, a reset link is on its way.' });
+        requestPasswordReset(req.body.email).catch((error) => console.error('Could not send a password reset email', error));
+    }
+
+    static async resetPassword(req: Request, res: Response) {
+        try {
+            const errors = validationResult(req);
+            if (!errors.isEmpty()) {
+                return res.status(400).json({ errors: errors.array() });
+            }
+
+            const user = await resetPassword(req.body.token, req.body.password);
+            if (!user) {
+                return res.status(400).json({ error: 'This link has expired or was already used. Ask for a new one.' });
+            }
+            void recordActivity({ tenantId: user.tenantId, userId: user.id, area: 'signin', summary: 'Reset their password by email' });
+            res.json({ message: 'Your password has been changed.' });
+        } catch (error) {
+            const { status, error: message } = getAuthErrorResponse(error, 'Could not change the password');
             res.status(status).json({ error: message });
         }
     }

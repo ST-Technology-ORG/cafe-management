@@ -148,7 +148,7 @@ export class AuthService {
     static async refreshToken(refreshToken: string) {
         try {
             const secret = requireSecret('JWT_REFRESH_SECRET');
-            const decoded = jwt.verify(refreshToken, secret) as { id: string };
+            const decoded = jwt.verify(refreshToken, secret) as { id: string; iat: number };
 
             const user = await prisma.user.findUnique({
                 where: { id: decoded.id },
@@ -160,11 +160,18 @@ export class AuthService {
                     isActive: true,
                     tenantId: true,
                     branches: true,
+                    passwordChangedAt: true,
                 }
             });
 
             // Someone removed from the staff list must not stay signed in.
             if (!user || !user.isActive || !user.refreshToken) {
+                throw new Error('Access Denied');
+            }
+
+            // bcrypt only reads the first 72 bytes, which are the same in all of a user's tokens,
+            // so the date is what ends the sessions from before a password reset.
+            if (user.passwordChangedAt && decoded.iat < Math.floor(user.passwordChangedAt.getTime() / 1000)) {
                 throw new Error('Access Denied');
             }
 

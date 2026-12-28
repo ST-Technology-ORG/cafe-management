@@ -12,6 +12,14 @@ export const authService = {
         return response.data;
     },
 
+    async forgotPassword(email: string): Promise<void> {
+        await apiClient.post('/auth/forgot-password', { email });
+    },
+
+    async resetPassword(token: string, password: string): Promise<void> {
+        await apiClient.post('/auth/reset-password', { token, password });
+    },
+
     async getMe(): Promise<User> {
         const response = await apiClient.get<User>('/auth/me');
         return response.data;
