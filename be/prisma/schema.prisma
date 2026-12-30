@@ -47,6 +47,9 @@ model Tenant {
   activity        ActivityLog[]
   permissions     PermissionChange[]
   printSettings   PrintSettings[]
+  aiUsage         AiUsage[]
+  aiSettings      AiSettings?
+  aiSummaries     AiSummary[]
   loyalty         LoyaltyProgram?
   loyaltyCards    LoyaltyCard[]
   loyaltyEvents   LoyaltyEvent[]
@@ -59,6 +62,8 @@ model Plan {
   branchesLimit   Int?
   seatsLimit      Int?
   menuItemsLimit  Int?
+  /// Questions to the AI manager and menu photos in a month. null = no limit.
+  aiMonthlyLimit  Int?           @default(100)
   /// null = not sold for that period.
   monthlyPrice    Decimal?       @db.Decimal(10, 2)
   yearlyPrice     Decimal?       @db.Decimal(10, 2)
@@ -842,4 +847,36 @@ model LoyaltyEvent {
 
   @@index([cardId, createdAt])
   @@index([tenantId])
+}
+
+model AiUsage {
+  tenantId String
+  /// 'YYYY-MM' in Nepal
+  month    String
+  count    Int    @default(0)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, month])
+}
+
+model AiSettings {
+  tenantId       String  @id
+  /// Email the owners a summary every morning.
+  morningSummary Boolean @default(false)
+  /// en or ne
+  language       String  @default("en")
+  /// The day the morning job last took care of, so two servers do not both do it.
+  lastRunDay     String?
+  tenant         Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+/// One a day. `day` is the morning it is for.
+model AiSummary {
+  tenantId  String
+  day       String
+  text      String
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, day])
 }

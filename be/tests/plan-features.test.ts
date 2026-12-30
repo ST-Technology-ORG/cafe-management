@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 import accountingRoutes from '../src/modules/accounting/accounting.routes';
 import adminRoutes from '../src/modules/admin/admin.routes';
 import { AuthService } from '../src/modules/auth/auth.service';
+import insightsRoutes from '../src/modules/insights/insights.routes';
 import loyaltyRoutes from '../src/modules/loyalty/loyalty.routes';
 import { LoyaltyService } from '../src/modules/loyalty/loyalty.service';
 import menuRoutes from '../src/modules/menu/menu.routes';
@@ -28,7 +29,7 @@ let planId: string;
 let userId: string;
 let base: string;
 const app = express().use(express.json())
-    .use('/accounting', accountingRoutes).use('/admin', adminRoutes).use('/loyalty', loyaltyRoutes).use('/menu', menuRoutes).use('/operations', operationsRoutes)
+    .use('/accounting', accountingRoutes).use('/admin', adminRoutes).use('/insights', insightsRoutes).use('/loyalty', loyaltyRoutes).use('/menu', menuRoutes).use('/operations', operationsRoutes)
     .use('/orders', orderRoutes).use('/staff', staffRoutes).use('/settings', settingsRoutes).use('/voice', voiceRoutes);
 let server: ReturnType<typeof app.listen>;
 const call = async (path: string, method = 'GET', body?: object, tenantId = cafe.tenantId) => {
@@ -48,6 +49,9 @@ const doors = (): Record<Feature, [string, string, object?][]> => ({
     inventory: [['/operations/inventory', 'GET'], ['/operations/purchases', 'GET'], ['/operations/recipes', 'GET'], ['/operations/low-stock', 'GET'], ['/operations/suppliers', 'POST', {}], ['/operations/starter/inventory', 'POST', {}]],
     accounting: [['/accounting/settings', 'GET'], ['/operations/expenses', 'GET']],
     reports: [['/admin/reports/overview', 'GET'], ['/operations/customers', 'GET']],
+    profit: [['/insights/profit', 'GET'], ['/insights/buying', 'GET']],
+    alerts: [['/insights/alerts', 'GET']],
+    ai: [['/insights/ask', 'POST', {}], ['/insights/menu-photo', 'POST', {}], ['/insights/menu-photo/save', 'POST', {}]],
     roles: [['/settings/roles', 'GET'], ['/settings/roles', 'PUT', {}]],
     activityLog: [['/settings/activity', 'GET']],
 });
@@ -72,7 +76,9 @@ test('a plan starts with every feature, and each one closes exactly its own door
     assert.deepEqual((await listPlans()).find((plan) => plan.id === planId)?.features, FEATURE_KEYS);
     const all = doors();
     const closed = async () => {
-        const answers = await Promise.all(FEATURE_KEYS.flatMap((feature) => all[feature].map(async ([path, method, body]) => ({ feature, path, code: (await call(path, method, body)).body.code }))));
+        const answers: { feature: Feature; path: string; code?: string }[] = [];
+        // Feature by feature, because the server has one database connection.
+        for (const feature of FEATURE_KEYS) answers.push(...(await Promise.all(all[feature].map(async ([path, method, body]) => ({ feature, path, code: (await call(path, method, body)).body.code as string | undefined })))));
         return answers.filter((answer) => answer.code === 'NOT_IN_PLAN');
     };
     assert.deepEqual(await closed(), []);

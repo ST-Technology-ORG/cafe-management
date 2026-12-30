@@ -18,6 +18,7 @@ import loyaltyRoutes from './modules/loyalty/loyalty.routes';
 import settingsRoutes from './modules/settings/settings.routes';
 import platformRoutes from './modules/platform/platform.routes';
 import cafeRoutes from './modules/platform/cafe.routes';
+import insightsRoutes from './modules/insights/insights.routes';
 import { startBilling } from './modules/platform/billing';
 
 dotenv.config();
@@ -119,6 +120,7 @@ app.use('/api/loyalty', loyaltyRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/platform', platformRoutes);
 app.use('/api/cafe', cafeRoutes);
+app.use('/api/insights', insightsRoutes);
 
 // Error handling middleware. Never leaks raw ORM errors, stack traces or file
 // paths to clients; known database errors are mapped to friendly messages.

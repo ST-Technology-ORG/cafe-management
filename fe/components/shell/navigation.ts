@@ -33,6 +33,7 @@ const everyone = [...managers, EMPLOYEE];
 const items: NavItem[] = [
     { name: 'Dashboard', href: '/admin', icon: 'home', roles: admins },
     { name: 'Dashboard', href: '/staff', icon: 'home', roles: [MANAGER, EMPLOYEE] },
+    { name: 'AI Manager', href: '/admin/assistant', icon: 'spark', roles: admins, feature: 'ai' },
     { name: 'POS / Order Taking', href: '/staff/orders', icon: 'pos', roles: everyone },
     { name: 'Orders', href: '/admin/orders', icon: 'orders', roles: managers },
     { name: 'Kitchen', href: '/staff/kitchen', icon: 'flame', roles: everyone },
@@ -84,6 +85,16 @@ const items: NavItem[] = [
             { name: 'Accounts', href: '/admin/accounting/accounts', feature: 'accounting' },
             { name: 'Financial Reports', href: '/admin/accounting/reports', feature: 'accounting' },
             { name: 'Accounting Settings', href: '/admin/accounting/settings', feature: 'accounting', roles: admins },
+        ],
+    },
+    {
+        name: 'Insights',
+        icon: 'trend',
+        roles: managers,
+        children: [
+            { name: 'Profit per Dish', href: '/admin/profit', needs: 'reports', feature: 'profit' },
+            { name: 'Buying List', href: '/admin/buying', needs: 'stock', feature: 'profit' },
+            { name: 'Things to Check', href: '/admin/alerts', roles: admins, feature: 'alerts' },
         ],
     },
     { name: 'Sales Reports', href: '/admin/reports', icon: 'chart', roles: managers, needs: 'reports', feature: 'reports' },

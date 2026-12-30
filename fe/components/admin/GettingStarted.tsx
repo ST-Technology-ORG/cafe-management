@@ -26,7 +26,7 @@ export default function GettingStarted() {
 
     const steps = [
         { done: Boolean(branchId), href: '/admin/branches/new', title: 'Add your branch', help: 'The cafe location, table or token service, and your payment QR.' },
-        { done: data.menu, href: '/admin/menu', title: 'Add your menu', help: 'Use the starter menu, or add your own dishes.' },
+        { done: data.menu, href: '/admin/menu', title: 'Add your menu', help: 'Take a photo of your paper menu, use the starter menu, or add dishes yourself.' },
         ...(branch?.hasTokenSystem ? [] : [{ done: data.tables, href: '/admin/tables', title: 'Add tables', help: 'Each table gets a QR code that customers scan to order.' }]),
         { done: data.staff, href: '/admin/employees/new', title: 'Add your staff', help: 'They sign in with their own email to take orders.' },
         { done: Boolean(branch?.paymentQr), href: branchId ? `/admin/branches/${branchId}` : '/admin/branches', title: 'Add your payment QR', help: 'Upload your counter QR. Each bill then gets a QR with the amount filled in.' },

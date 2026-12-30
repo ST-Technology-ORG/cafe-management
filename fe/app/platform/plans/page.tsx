@@ -18,6 +18,7 @@ const NUMBERS = [
     { key: 'branchesLimit', label: 'Branches', hint: 'Empty = no limit.', min: 1, step: 1 },
     { key: 'seatsLimit', label: 'Staff accounts', hint: 'Empty = no limit.', min: 1, step: 1 },
     { key: 'menuItemsLimit', label: 'Menu items', hint: 'Empty = no limit.', min: 1, step: 1 },
+    { key: 'aiMonthlyLimit', label: 'AI uses in a month', hint: 'Questions and menu photos. Each one uses your Claude account. Empty = no limit.', min: 1, step: 1 },
 ] as const;
 
 function PlanForm({ plan, onClose, onSaved }: { plan: Plan | null; onClose: () => void; onSaved: () => void }) {
@@ -76,6 +77,7 @@ export default function PlatformPlansPage() {
                             { label: 'Branches', numeric: true, render: (plan) => plan.branchesLimit ?? 'No limit' },
                             { label: 'Staff', numeric: true, render: (plan) => plan.seatsLimit ?? 'No limit' },
                             { label: 'Menu items', numeric: true, render: (plan) => plan.menuItemsLimit ?? 'No limit' },
+                            { label: 'AI a month', numeric: true, render: (plan) => (plan.features.includes('ai') ? (plan.aiMonthlyLimit ?? 'No limit') : '-') },
                             { label: 'Features', render: (plan) => { const missing = missingFrom(plan.features); return missing.length ? <span title={`Without ${missing.join(', ')}`}>{FEATURES.length - missing.length} of {FEATURES.length}</span> : 'All'; } },
                             { label: 'Cafes on it', numeric: true, render: (plan) => plan.cafes ?? 0 },
                         ]}
