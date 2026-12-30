@@ -66,7 +66,7 @@ export const loyaltyService = {
     async addStamps(cardId: string, stamps: number, note: string): Promise<LoyaltyCard> {
         return (await apiClient.post<LoyaltyCard>(`/loyalty/cards/${cardId}/stamps`, { stamps, note })).data;
     },
-    async preview(orderIds: string[], phone: string, discountPercentage?: number): Promise<LoyaltyPreview> {
-        return (await apiClient.post<LoyaltyPreview>('/staff/bills/loyalty', { orderIds, phone, discountPercentage })).data;
+    async preview(orderIds: string[], phone: string, discountPercentage?: number, offerCode?: string): Promise<LoyaltyPreview> {
+        return (await apiClient.post<LoyaltyPreview>('/staff/bills/loyalty', { orderIds, phone, discountPercentage, offerCode })).data;
     },
 };

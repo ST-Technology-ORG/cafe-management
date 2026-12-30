@@ -13,6 +13,22 @@ export interface PaymentQr {
     merchantName: string | null;
 }
 
+export interface AppliedOffer {
+    id: string;
+    code: string;
+    name: string;
+    /** Off the whole bill. */
+    amount: number;
+}
+
+/** What changes the price of a bill. A coupon takes the place of the discount. */
+export interface BillOptions {
+    /** Without one, orders keep the discount they already have. */
+    discountPercentage?: number;
+    offerCode?: string;
+    loyalty?: BillLoyalty;
+}
+
 export const paymentService = {
     /** Orders whose money has not been received, served ones first. */
     async unpaid(branchId: string): Promise<Order[]> {
@@ -29,13 +45,18 @@ export const paymentService = {
         return (await apiClient.get<Order[]>(`/staff/orders/${orderId}/bill-orders`)).data.map(normalizeOrder);
     },
 
-    /** One payment for the whole bill. Without a discount, orders keep the one they already have. */
-    async payBill(orderIds: string[], method: PaymentMethod, discountPercentage?: number, loyalty?: BillLoyalty): Promise<Order[]> {
-        return (await apiClient.post<Order[]>('/staff/bills/payment', { orderIds, method, discountPercentage, loyalty })).data.map(normalizeOrder);
+    /** One payment for the whole bill. */
+    async payBill(orderIds: string[], method: PaymentMethod, options: BillOptions = {}): Promise<Order[]> {
+        return (await apiClient.post<Order[]>('/staff/bills/payment', { orderIds, method, ...options })).data.map(normalizeOrder);
     },
 
-    async billPdf(orderIds: string[], discountPercentage?: number, loyalty?: BillLoyalty): Promise<Blob> {
-        return (await apiClient.post('/staff/bills/print', { orderIds, discountPercentage, loyalty }, { responseType: 'blob' })).data;
+    async billPdf(orderIds: string[], options: BillOptions = {}): Promise<Blob> {
+        return (await apiClient.post('/staff/bills/print', { orderIds, ...options }, { responseType: 'blob' })).data;
+    },
+
+    /** What a coupon takes off these orders. Fails with the reason when it cannot be used. */
+    async checkOffer(orderIds: string[], offerCode: string): Promise<AppliedOffer> {
+        return (await apiClient.post<AppliedOffer>('/staff/bills/offer', { orderIds, offerCode })).data;
     },
 
     async undo(orderId: string): Promise<Order> {

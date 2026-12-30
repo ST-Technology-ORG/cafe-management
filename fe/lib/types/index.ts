@@ -231,6 +231,9 @@ export interface Order {
     discountAmount: number;
     /** Part of discountAmount that a stamp card reward paid for. */
     rewardAmount?: number;
+    /** Part of discountAmount that the coupon `offerCode` took off. */
+    offerAmount?: number;
+    offerCode?: string | null;
     loyaltyEventId?: string | null;
     items: OrderItem[];
     createdAt: string;

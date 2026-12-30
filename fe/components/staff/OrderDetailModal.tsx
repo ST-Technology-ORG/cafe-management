@@ -170,6 +170,8 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
     };
 
     if (!orderId) return null;
+    // What is left of the discount after the coupon and the stamp card.
+    const staffDiscount = order ? Math.round((order.discountAmount - (order.rewardAmount ?? 0) - (order.offerAmount ?? 0)) * 100) / 100 : 0;
 
     return (
         <Modal
@@ -281,10 +283,16 @@ export default function OrderDetailModal({ orderId, onClose, onUpdate }: OrderDe
                                     <span>- Rs. {order.rewardAmount!.toFixed(2)}</span>
                                 </div>
                             )}
-                            {order.discountAmount > (order.rewardAmount ?? 0) && (
+                            {(order.offerAmount ?? 0) > 0 && (
+                                <div className="flex justify-between items-center text-sm text-[#15703f]">
+                                    <span>Coupon {order.offerCode}</span>
+                                    <span>- Rs. {order.offerAmount!.toFixed(2)}</span>
+                                </div>
+                            )}
+                            {staffDiscount > 0 && (
                                 <div className="flex justify-between items-center text-sm text-emerald-600">
                                     <span>Discount ({formatDiscountPercentage(order.discountPercentage)})</span>
-                                    <span>- Rs. {(order.discountAmount - (order.rewardAmount ?? 0)).toFixed(2)}</span>
+                                    <span>- Rs. {staffDiscount.toFixed(2)}</span>
                                 </div>
                             )}
                             <div className="flex justify-between items-center pt-2 border-t border-gray-100">

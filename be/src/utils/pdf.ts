@@ -44,6 +44,8 @@ export const joinOrders = (orders: OrderWithItems[]): OrderWithItems => {
         subtotalAmount,
         discountAmount,
         rewardAmount: sum((order) => order.rewardAmount),
+        offerAmount: sum((order) => order.offerAmount),
+        offerCode: orders.find((order) => order.offerCode)?.offerCode ?? null,
         // 0 when the orders had different rates: the bill then shows only the amount.
         discountPercentage: new Prisma.Decimal(rates.size === 1 ? [...rates][0]! : 0),
         totalAmount: sum((order) => order.totalAmount),
@@ -250,10 +252,13 @@ const renderReceiptSection = (
 
     const subtotalAmount = Number(order.subtotalAmount || order.totalAmount || 0);
     const rewardAmount = Number(order.rewardAmount || 0);
-    const discountAmount = Math.round((Number(order.discountAmount || 0) - rewardAmount) * 100) / 100;
+    const offerAmount = Number(order.offerAmount || 0);
+    const discountAmount = Math.round((Number(order.discountAmount || 0) - rewardAmount - offerAmount) * 100) / 100;
     const discountPercentage = Number(order.discountPercentage || 0);
     const reductions: [string, number][] = [];
     if (discountAmount > 0) reductions.push([discountPercentage > 0 ? `Discount (${formatPercentage(discountPercentage)}%):` : 'Discount:', discountAmount]);
+    // A very long code would run into the amount.
+    if (offerAmount > 0) reductions.push([`Coupon ${(order.offerCode ?? '').slice(0, 16)}:`, offerAmount]);
     if (rewardAmount > 0) reductions.push(['Stamp card reward:', rewardAmount]);
     const hasDiscount = reductions.length > 0;
 

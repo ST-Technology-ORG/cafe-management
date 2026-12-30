@@ -27,7 +27,7 @@ export default function OffersPage() {
         <ResourcePage<Offer>
             resource="offers"
             title="Offers & Coupons"
-            description="Keep track of your discount codes. Staff apply the discount by hand when taking an order."
+            description="Staff type the code when they take the payment, and the discount goes on the bill. A code works at the branch it was made for."
             noun="offer"
             searchText={(row) => `${row.code} ${row.name}`}
             filter={{
@@ -51,6 +51,7 @@ export default function OffersPage() {
                 { label: 'Discount', numeric: true, render: (row) => (row.type === 'PERCENT' ? `${Number(row.value)}%` : formatRs(row.value)) },
                 { label: 'Minimum order', numeric: true, render: (row) => (Number(row.minOrder) ? formatRs(row.minOrder) : '-') },
                 { label: 'Dates', render: (row) => [day(row.startsAt) ?? 'Any time', day(row.endsAt) ?? 'no end'].join(' to ') },
+                { label: 'Paid orders', numeric: true, render: (row) => row._count?.orders ?? 0 },
                 { label: 'Status', render: (row) => <Badge variant={STATES[stateOf(row)].variant}>{STATES[stateOf(row)].label}</Badge> },
             ]}
         />

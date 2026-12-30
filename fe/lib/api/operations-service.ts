@@ -113,6 +113,8 @@ export interface Offer extends BaseRecord {
     type: 'PERCENT' | 'FIXED';
     value: string;
     minOrder: string;
+    /** Paid orders that used it. */
+    _count?: { orders: number };
     startsAt: string | null;
     endsAt: string | null;
     isActive: boolean;

@@ -20,6 +20,7 @@ import { formatDate } from '@/lib/utils/format';
 import { orderNumber } from '@/lib/utils/order-number';
 import { PAYMENT_LABELS, QR_METHODS, paymentOptions } from '@/lib/utils/payment-methods';
 import { printPdf } from '@/lib/utils/print-pdf';
+import Coupon, { useCoupon } from './Coupon';
 import PayQr from './PayQr';
 import StampCard, { useStampCard } from './StampCard';
 
@@ -64,12 +65,21 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
     const [percentText, setPercentText] = useState<string | null>(null);
     const [busy, setBusy] = useState<'pay' | 'print' | null>(null);
     const [error, setError] = useState('');
+    // Someone tried to go on while a typed code was not applied.
+    const [missedCoupon, setMissedCoupon] = useState(false);
 
     const chosen = orders.filter((order) => !skipped.includes(order.id));
     const percent = percentText === null ? undefined : Number(percentText || 0);
     const validPercent = percent === undefined || (percent >= 0 && percent <= 100);
-    const { subtotal, discount, total: beforeReward } = billTotals(chosen, validPercent ? percent : undefined);
-    const stampCard = useStampCard(chosen.map((order) => order.id), validPercent ? percent : undefined, orders.find((order) => order.customerPhone)?.customerPhone ?? '');
+    const ids = chosen.map((order) => order.id);
+    const coupon = useCoupon(ids);
+    const { offer } = coupon;
+    // A coupon is the only discount on its bill.
+    const usedPercent = offer || !validPercent ? undefined : percent;
+    const plain = billTotals(chosen, offer ? 0 : usedPercent);
+    const { subtotal, discount } = plain;
+    const beforeReward = plain.total - (offer?.amount ?? 0);
+    const stampCard = useStampCard(ids, usedPercent, orders.find((order) => order.customerPhone)?.customerPhone ?? '', offer?.code);
     const total = Math.round((beforeReward - stampCard.reward) * 100) / 100;
     const rates = [...new Set(chosen.map((order) => order.discountPercentage))];
     const shownPercent = percent ?? (rates.length === 1 ? rates[0] : undefined);
@@ -88,13 +98,15 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
     if (orders.length === 0) return <p className="p-10 text-center text-sm text-[#5b6472]">This bill is already paid.</p>;
 
     const run = async (what: 'pay' | 'print') => {
+        setMissedCoupon(coupon.unused);
+        if (coupon.unused) return;
         setBusy(what);
         setError('');
-        const ids = chosen.map((order) => order.id);
+        const options = { discountPercentage: usedPercent, offerCode: offer?.code, loyalty: stampCard.forBill };
         try {
-            if (what === 'print') printPdf(await paymentService.billPdf(ids, percent, stampCard.forBill));
+            if (what === 'print') printPdf(await paymentService.billPdf(ids, options));
             else {
-                const paid = await paymentService.payBill(ids, method, percent, stampCard.forBill);
+                const paid = await paymentService.payBill(ids, method, options);
                 // The money is in: a printer problem must not look like a payment problem.
                 void printPaidBill(paid);
                 return onPaid(paid);
@@ -129,7 +141,8 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
                         <li key={line.key} className="flex justify-between gap-3"><span><b className="mr-1.5">{line.quantity}x</b>{line.name}</span><span className="flex-none tabular-nums">{formatRs(line.amount)}</span></li>
                     ))}
                 </ul>
-                {canDiscount && <section>
+                <Coupon coupon={coupon} />
+                {offer ? <p className="text-sm text-[#5b6472]">The coupon takes the place of any other discount on this bill.</p> : canDiscount && <section>
                     <h3 className="mb-2 text-sm font-semibold">Discount on the whole bill</h3>
                     <div className="flex flex-wrap gap-1.5">
                         {DISCOUNTS.map((value) => (
@@ -171,19 +184,21 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
                 ) : <div className="flex justify-center py-6"><Spinner /></div>)}
             </div>
             <footer className="flex-none space-y-3 border-t border-[#e5e8ec] p-5">
-                {(discount > 0 || stampCard.reward > 0) && (
+                {(discount > 0 || offer || stampCard.reward > 0) && (
                     <div className="space-y-1 text-sm">
                         <p className="flex justify-between"><span>Subtotal</span><span className="tabular-nums">{formatRs(subtotal)}</span></p>
                         {discount > 0 && <p className="flex justify-between text-[#15703f]"><span>Discount{shownPercent ? ` (${shownPercent}%)` : ''}</span><span className="tabular-nums">-{formatRs(discount)}</span></p>}
+                        {offer && <p className="flex justify-between text-[#15703f]"><span>Coupon {offer.code}</span><span className="tabular-nums">-{formatRs(offer.amount)}</span></p>}
                         {stampCard.reward > 0 && <p className="flex justify-between text-[#15703f]"><span>Stamp card reward</span><span className="tabular-nums">-{formatRs(stampCard.reward)}</span></p>}
                     </div>
                 )}
                 <p className="flex items-baseline justify-between"><span className="font-semibold">To pay</span><span className="text-2xl font-bold tabular-nums">{formatRs(total)}</span></p>
                 {cooking > 0 && <p className="text-sm text-[#8a5300]">{cooking === 1 ? '1 order is' : `${cooking} orders are`} still in the kitchen.</p>}
+                {missedCoupon && coupon.unused && <p role="alert" className="text-sm text-[#b42336]">The coupon code is not on this bill. Apply it, or clear the field.</p>}
                 {error && <p role="alert" className="text-sm text-[#b42336]">{error}</p>}
                 <div className="flex gap-2">
-                    <Button variant="outline" size="sm" isLoading={busy === 'print'} disabled={busy !== null || !validPercent || chosen.length === 0 || stampCard.waiting} onClick={() => void run('print')}>Print bill</Button>
-                    <Button size="sm" className="flex-1" isLoading={busy === 'pay'} disabled={busy !== null || !validPercent || chosen.length === 0 || stampCard.waiting} onClick={() => void run('pay')}>{PAYMENT_LABELS[method]} payment received</Button>
+                    <Button variant="outline" size="sm" isLoading={busy === 'print'} disabled={busy !== null || (!offer && !validPercent) || chosen.length === 0 || stampCard.waiting || coupon.waiting} onClick={() => void run('print')}>Print bill</Button>
+                    <Button size="sm" className="flex-1" isLoading={busy === 'pay'} disabled={busy !== null || (!offer && !validPercent) || chosen.length === 0 || stampCard.waiting || coupon.waiting} onClick={() => void run('pay')}>{PAYMENT_LABELS[method]} payment received</Button>
                 </div>
             </footer>
         </div>

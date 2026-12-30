@@ -9,7 +9,7 @@ import { formatRs } from '@/lib/utils/currency';
 const isPhone = (phone: string) => /^\d{7,15}$/.test(phone.replace(/\D/g, ''));
 
 /** The stamp card of the customer who is paying: looks it up by phone number and works out the reward for this bill. */
-export function useStampCard(orderIds: string[], percent: number | undefined, knownPhone: string) {
+export function useStampCard(orderIds: string[], percent: number | undefined, knownPhone: string, offerCode?: string) {
     const [phone, setPhone] = useState(knownPhone);
     // Only complete numbers are looked up.
     const [lookup, setLookup] = useState(isPhone(knownPhone) ? knownPhone : '');
@@ -17,9 +17,9 @@ export function useStampCard(orderIds: string[], percent: number | undefined, kn
     const [wantsReward, setWantsReward] = useState(false);
     const { data: program } = useLoad(() => loyaltyService.program(), []);
     const active = Boolean(program?.isActive);
-    const key = active && lookup && orderIds.length ? [lookup, percent, ...orderIds].join() : '';
-    const { data, failed } = useLoad(async () => (key ? { key, ...(await loyaltyService.preview(orderIds, lookup, percent)) } : null), [key]);
-    // An answer for another number, discount or choice of orders is never used.
+    const key = active && lookup && orderIds.length ? [lookup, percent, offerCode, ...orderIds].join() : '';
+    const { data, failed } = useLoad(async () => (key ? { key, ...(await loyaltyService.preview(orderIds, lookup, percent, offerCode)) } : null), [key]);
+    // An answer for another number, discount, coupon or choice of orders is never used.
     const found = key && data?.key === key ? data : null;
     const useReward = wantsReward && Boolean(found?.canUse);
 

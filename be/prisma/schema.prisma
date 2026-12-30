@@ -265,11 +265,17 @@ model Order {
   deliveryAddress            String?
   /// Part of discountAmount that a stamp card reward paid for
   rewardAmount               Decimal       @default(0) @db.Decimal(10, 2)
+  /// Part of discountAmount that a coupon paid for
+  offerAmount                Decimal       @default(0) @db.Decimal(10, 2)
+  /// The coupon on this bill. The code is copied, so it still shows after the offer is deleted.
+  offerCode                  String?
+  offerId                    String?
   /// The stamps this bill gave or used; orders of one bill share it
   loyaltyEventId             String?
   table                      Table?        @relation(fields: [tableId], references: [id])
   branch                     Branch        @relation(fields: [branchId], references: [id])
   tenant                     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  offer                      Offer?        @relation(fields: [offerId], references: [id], onDelete: SetNull)
   loyaltyEvent               LoyaltyEvent? @relation(fields: [loyaltyEventId], references: [id], onDelete: SetNull)
   orderItems                 OrderItem[]
 
@@ -281,6 +287,7 @@ model Order {
   @@index([createdAt])
   @@index([paidAt])
   @@index([loyaltyEventId])
+  @@index([offerId])
 }
 
 model OrderItem {
@@ -466,6 +473,7 @@ model Offer {
   updatedAt DateTime  @updatedAt
   branch    Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orders    Order[]
 
   @@unique([branchId, code])
   @@index([branchId])
