@@ -9,6 +9,8 @@ export interface Plan {
     branchesLimit: number | null;
     seatsLimit: number | null;
     menuItemsLimit: number | null;
+    /** Questions and menu photos in a month. */
+    aiMonthlyLimit: number | null;
     /** null means not sold for that period. */
     monthlyPrice: number | null;
     yearlyPrice: number | null;
@@ -18,7 +20,7 @@ export interface Plan {
     /** How many cafes are on it. */
     cafes?: number;
 }
-export type PlanInput = Record<'name' | 'branchesLimit' | 'seatsLimit' | 'menuItemsLimit' | 'monthlyPrice' | 'yearlyPrice', string> & { isActive: boolean; features: string[] };
+export type PlanInput = Record<'name' | 'branchesLimit' | 'seatsLimit' | 'menuItemsLimit' | 'aiMonthlyLimit' | 'monthlyPrice' | 'yearlyPrice', string> & { isActive: boolean; features: string[] };
 
 export type BillingState = 'NONE' | 'FREE' | 'TRIAL' | 'PAID' | 'DUE_SOON' | 'GRACE' | 'OVERDUE';
 export interface Billing {

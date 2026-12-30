@@ -10,6 +10,9 @@ export const FEATURES = [
     { key: 'inventory', name: 'Stock and recipes', text: 'Stock items, purchases, suppliers, recipes and low stock warnings' },
     { key: 'accounting', name: 'Accounting', text: 'Books, expenses, money owed and financial reports' },
     { key: 'reports', name: 'Sales reports and customers', text: 'Detailed reports and the customer list. The dashboard is in every plan' },
+    { key: 'profit', name: 'Profit and buying list', text: 'What each dish earns, better prices, and what to buy for the next days. Needs stock and recipes' },
+    { key: 'alerts', name: 'Theft and mistake alerts', text: 'Unusual cancellations, discounts, undone payments and missing cash' },
+    { key: 'ai', name: 'AI manager', text: 'Questions about the cafe, a morning summary, and the menu from a photo. Set the monthly limit above' },
     { key: 'roles', name: 'User roles', text: 'The owner decides what managers and staff may do' },
     { key: 'activityLog', name: 'Activity log', text: 'Who did what in the cafe' },
 ] as const;

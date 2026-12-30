@@ -13,6 +13,9 @@ export const FEATURES = {
     inventory: 'Stock and recipes',
     accounting: 'Accounting',
     reports: 'Sales reports and customers',
+    profit: 'Profit per dish and the buying list',
+    alerts: 'Theft and mistake alerts',
+    ai: 'The AI manager',
     roles: 'User roles',
     activityLog: 'The activity log',
 } as const;

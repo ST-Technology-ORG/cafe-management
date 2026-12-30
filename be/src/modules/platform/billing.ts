@@ -4,6 +4,7 @@ import { composeMail, mailer } from '../../utils/mailer';
 import { Feature, FEATURE_KEYS, FEATURES, forgetFeatures, includedIn } from '../../utils/features';
 import { forgetSuspension } from '../../utils/suspension';
 import { businessDay, dateToDay, dayStart, dayToDate, parseAmount, parseDay, parseText, today, toRupees } from '../accounting/accounting.common';
+import { runMornings } from '../insights/ai';
 import { AUTOMATIC, billingOf, CAFES, changeCafe, daysUntil, getSettings, inTransaction, logPlatform, PlatformAdmin, PlatformError, Settings } from './platform.common';
 
 export const METHODS = { CASH: 'cash', BANK: 'bank transfer', ESEWA: 'eSewa', KHALTI: 'Khalti', FONEPAY: 'Fonepay', OTHER: 'other' } as const;
@@ -24,7 +25,7 @@ const blank = (raw: unknown) => raw === null || raw === undefined || raw === '';
 
 // ---- Plans ----
 export const planSelect = {
-    id: true, slug: true, name: true, branchesLimit: true, seatsLimit: true, menuItemsLimit: true, monthlyPrice: true, yearlyPrice: true, isActive: true, withoutFeatures: true,
+    id: true, slug: true, name: true, branchesLimit: true, seatsLimit: true, menuItemsLimit: true, aiMonthlyLimit: true, monthlyPrice: true, yearlyPrice: true, isActive: true, withoutFeatures: true,
 } satisfies Prisma.PlanSelect;
 type PlanRow = Prisma.PlanGetPayload<{ select: typeof planSelect }>;
 export const showPlan = ({ withoutFeatures, ...plan }: PlanRow) => ({
@@ -56,11 +57,12 @@ const parsePlan = (body: Record<string, unknown>) => {
         seatsLimit: limit('seatsLimit', 'Staff accounts'),
         menuItemsLimit: limit('menuItemsLimit', 'Menu items'),
         isActive: body.isActive !== false,
+        ...(body.aiMonthlyLimit !== undefined && { aiMonthlyLimit: limit('aiMonthlyLimit', 'AI uses a month') }),
         // Left as they are when the form does not say anything about features.
         ...(Array.isArray(body.features) && { withoutFeatures: FEATURE_KEYS.filter((key) => !(body.features as unknown[]).includes(key)) }),
     };
 };
-const FIELDS = { name: 'name', monthlyPrice: 'monthly price', yearlyPrice: 'yearly price', branchesLimit: 'branches', seatsLimit: 'staff accounts', menuItemsLimit: 'menu items', isActive: 'offered' } as const;
+const FIELDS = { name: 'name', monthlyPrice: 'monthly price', yearlyPrice: 'yearly price', branchesLimit: 'branches', seatsLimit: 'staff accounts', menuItemsLimit: 'menu items', aiMonthlyLimit: 'AI uses a month', isActive: 'offered' } as const;
 const shown = (value: unknown) => (value === null ? 'none' : value === true ? 'yes' : value === false ? 'no' : String(value));
 
 export const createPlan = async (admin: PlatformAdmin, body: Record<string, unknown>) => {
@@ -81,7 +83,7 @@ export const updatePlan = async (admin: PlatformAdmin, id: string, body: Record<
         if (!row) throw new PlatformError(404, 'Plan not found');
         const before = showPlan(row);
         if (before.slug === 'starter' && !data.isActive) throw new PlatformError(409, 'New cafes start on this plan, so it cannot be retired');
-        const changes = (Object.keys(FIELDS) as (keyof typeof FIELDS)[]).filter((key) => before[key] !== data[key]).map((key) => `${FIELDS[key]} ${shown(before[key])} to ${shown(data[key])}`);
+        const changes = (Object.keys(FIELDS) as (keyof typeof FIELDS)[]).filter((key) => data[key] !== undefined && before[key] !== data[key]).map((key) => `${FIELDS[key]} ${shown(before[key])} to ${shown(data[key])}`);
         const after = data.withoutFeatures ? includedIn(data.withoutFeatures) : before.features;
         const names = (keys: Feature[]) => keys.map((key) => FEATURES[key]).join(' and ');
         const added = after.filter((key) => !before.features.includes(key));
@@ -292,6 +294,7 @@ export const startBilling = () => {
         if (busy) return;
         busy = true;
         await runBilling().catch((error) => console.error('Billing check failed', error));
+        await runMornings().catch((error) => console.error('Morning summaries failed', error));
         busy = false;
     };
     setTimeout(run, 60_000).unref();

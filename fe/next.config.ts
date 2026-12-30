@@ -48,6 +48,10 @@ const buildRemotePatterns = (): NonNullable<
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: {
+    // The AI may think, or read a photo, for longer than the usual 30 seconds.
+    proxyTimeout: 120_000,
+  },
   turbopack: {
     root: projectRoot,
   },

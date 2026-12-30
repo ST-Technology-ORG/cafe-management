@@ -2,7 +2,9 @@
 import OldPrice from '@/components/menu/OldPrice';
 import { logger } from '@/lib/utils/logger';
 
+import MenuFromPhoto from '@/components/insights/MenuFromPhoto';
 import { PageHeader } from '@/components/operations/ui';
+import { inPlan } from '@/lib/utils/features';
 import StarterDataButton from '@/components/operations/StarterDataButton';
 import { errorMessage, operationsService } from '@/lib/api/operations-service';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -23,7 +25,8 @@ import { getMenuItemVisibleBranchIds, isMenuItemDisabledForBranch } from '@/lib/
 const MENU_PAGE_SIZE = 16;
 
 export default function MenuPage() {
-    const { selectedBranchId } = useAuthStore();
+    const { selectedBranchId, user } = useAuthStore();
+    const hasAi = inPlan(user, 'ai');
     const currentBranchId = selectedBranchId || '';
     const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
     const [branches, setBranches] = useState<Branch[]>([]);
@@ -256,6 +259,7 @@ export default function MenuPage() {
             />
 
             <PageHeader title="Menu items" description="Everything customers can order, with prices and availability.">
+                {hasAi && currentBranchId && <MenuFromPhoto branchId={currentBranchId} onAdded={() => void loadMenuItems()} />}
                 <StarterDataButton
                     label="Add starter menu"
                     message="This adds common Nepali cafe dishes and their categories to this branch. Dishes you already have are kept as they are, and only get a photo if they have none. Prices are estimates and customers can see and order these dishes straight away, so check the prices afterwards."
