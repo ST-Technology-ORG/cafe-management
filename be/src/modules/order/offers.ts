@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
+import { hasFeature } from '../../utils/features';
 import { businessDay, today } from '../accounting/accounting.common';
 import { BillOrder, spreadReward } from '../loyalty/loyalty.service';
 
@@ -23,6 +24,7 @@ export interface AppliedOffer {
 export const priceOffer = async (rawCode: unknown, bill: { tenantId: string; branchId: string; orders: BillOrder[] }, tx: Prisma.TransactionClient = prisma) => {
     const code = typeof rawCode === 'string' ? rawCode.trim().toUpperCase() : '';
     if (!code) throw new Error('Enter the coupon code');
+    if (!(await hasFeature(bill.tenantId, 'offers', tx))) throw new Error('Coupons are not in your plan');
     const offer = await tx.offer.findFirst({ where: { tenantId: bill.tenantId, branchId: bill.branchId, code: { equals: code, mode: 'insensitive' } } });
     if (!offer) throw new Error('There is no coupon with this code at this branch');
     if (!offer.isActive) throw new Error('This coupon is switched off');

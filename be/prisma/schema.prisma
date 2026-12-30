@@ -53,20 +53,22 @@ model Tenant {
 }
 
 model Plan {
-  id             String         @id @default(uuid())
-  slug           String         @unique
-  name           String
-  branchesLimit  Int?
-  seatsLimit     Int?
-  menuItemsLimit Int?
+  id              String         @id @default(uuid())
+  slug            String         @unique
+  name            String
+  branchesLimit   Int?
+  seatsLimit      Int?
+  menuItemsLimit  Int?
   /// null = not sold for that period.
-  monthlyPrice   Decimal?       @db.Decimal(10, 2)
-  yearlyPrice    Decimal?       @db.Decimal(10, 2)
+  monthlyPrice    Decimal?       @db.Decimal(10, 2)
+  yearlyPrice     Decimal?       @db.Decimal(10, 2)
+  /// Features this plan leaves out; see utils/features.ts. Everything else is included.
+  withoutFeatures String[]       @default([])
   /// A retired plan stays with the cafes on it, but nobody can move to it.
-  isActive       Boolean        @default(true)
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  subscriptions  Subscription[]
+  isActive        Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  subscriptions   Subscription[]
 }
 
 model Subscription {

@@ -1,5 +1,6 @@
 import { LoyaltyProgram, Prisma } from '@prisma/client';
 import prisma from '../../config/database';
+import { hasFeature } from '../../utils/features';
 
 export const REWARD_TYPES = ['ITEM', 'AMOUNT', 'PERCENT'] as const;
 type RewardType = (typeof REWARD_TYPES)[number];
@@ -82,8 +83,14 @@ export const spreadReward = (orders: Pick<BillOrder, 'totalAmount'>[], reward: n
 };
 
 export class LoyaltyService {
+    /** Off as well while the plan has no stamp cards. The cards keep their stamps. */
+    private static async current(tenantId: string, tx: Prisma.TransactionClient) {
+        const program = present(await tx.loyaltyProgram.findUnique({ where: { tenantId } }));
+        return { ...program, isActive: program.isActive && (await hasFeature(tenantId, 'loyalty', tx)) };
+    }
+
     static async program(tenantId: string) {
-        return present(await prisma.loyaltyProgram.findUnique({ where: { tenantId } }));
+        return this.current(tenantId, prisma);
     }
 
     static async saveProgram(tenantId: string, body: Record<string, unknown>) {
@@ -182,7 +189,7 @@ export class LoyaltyService {
         userId: string
     ) {
         const nothing = { eventId: null as string | null, phone: null as string | null, name: null as string | null, shares: orders.map(() => 0) };
-        const program = present(await tx.loyaltyProgram.findUnique({ where: { tenantId } }));
+        const program = await this.current(tenantId, tx);
         if (!program.isActive) {
             if (customer.useReward) throw new Error('Stamp cards are switched off');
             return nothing;

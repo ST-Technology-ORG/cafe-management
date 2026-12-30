@@ -3,6 +3,7 @@ import { authenticate, AuthRequest } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
 import { logged } from '../../utils/activity';
 import { safeErrorMessage } from '../../utils/errors';
+import { requireFeature } from '../../utils/features';
 import { requirePermission } from '../../utils/permissions';
 import { LoyaltyService } from './loyalty.service';
 
@@ -23,7 +24,7 @@ const id = (req: AuthRequest) => String(req.params.id);
 // Whoever takes payments needs to know whether stamp cards are on.
 router.get('/program', handle((tenantId) => LoyaltyService.program(tenantId)));
 
-router.use(requirePermission('loyalty'));
+router.use(requireFeature('loyalty'), requirePermission('loyalty'));
 router.put(
     '/program',
     logged('loyalty', (_req, program) => `Stamp cards ${program.isActive ? 'on' : 'off'}: ${program.stampsNeeded} stamps for ${program.rewardName}`),

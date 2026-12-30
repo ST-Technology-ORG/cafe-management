@@ -7,7 +7,7 @@ import LoadState from '@/components/operations/LoadState';
 import { DataTable, PageHeader, Panel, RowButton, StatCards } from '@/components/operations/ui';
 import ActivityList from '@/components/platform/ActivityList';
 import { DeleteDialog, DueDateDialog, EmailDialog, PaymentDialog, PlanDialog, ReactivateDialog, SuspendDialog, VoidDialog } from '@/components/platform/CafeDialogs';
-import { BillingBadge, dueText, METHODS, UsageList, useFullAccess, usePlatformCan } from '@/components/platform/ui';
+import { BillingBadge, dueText, METHODS, MissingFeatures, UsageList, useFullAccess, usePlatformCan } from '@/components/platform/ui';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { errorMessage } from '@/lib/api/operations-service';
@@ -126,6 +126,7 @@ export default function PlatformCafePage() {
                         </span>
                     </div>
                     <UsageList usage={cafe.usage} plan={cafe.plan} />
+                    {cafe.plan && <p className="border-t border-[#e5e8ec] px-4 py-3 text-sm"><MissingFeatures features={cafe.plan.features} /></p>}
                 </Panel>
                 <Panel title="Plan history">
                     {cafe.subscriptions.length === 0 ? <p className="px-4 py-12 text-center text-sm text-[#5b6472]">No plan so far.</p> : (

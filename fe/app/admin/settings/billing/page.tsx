@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import LoadState from '@/components/operations/LoadState';
 import { DataTable, PageHeader, Panel } from '@/components/operations/ui';
-import { BillingBadge, dueText, limitText, METHODS, UsageList } from '@/components/platform/ui';
+import { BillingBadge, dueText, limitText, METHODS, MissingFeatures, UsageList } from '@/components/platform/ui';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { errorMessage } from '@/lib/api/operations-service';
@@ -55,6 +55,7 @@ export default function BillingPage() {
                                     <p className="font-semibold">{entry.name}</p>
                                     <p>{priceText(entry)}</p>
                                     <p className="text-[13px] text-[#5b6472]">{limitText(entry)}</p>
+                                    <p className="text-[13px]"><MissingFeatures features={entry.features} /></p>
                                 </div>
                                 {entry.id === plan?.id ? <Badge variant="success">Your plan</Badge> : entry.id === data.requestedPlanId ? <Badge variant="info">You asked for this</Badge> : (
                                     <Button size="sm" variant="outline" disabled={viewing || busy !== ''} isLoading={busy === entry.id} onClick={() => void ask(entry)}>Ask for this plan</Button>

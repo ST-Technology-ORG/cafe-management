@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { permissionChanges, permissionsOf } from '../../utils/permissions';
 import { SUSPENDED } from '../../utils/suspension';
 import { makeChallenge, readChallenge, TwoFactorNeeded, useCode } from '../../utils/two-factor';
+import { featuresOf } from '../../utils/features';
 import { getSettings, readPermissions } from '../platform/platform.common';
 import { provisionCafe } from '../platform/provision';
 
@@ -206,7 +207,7 @@ export class AuthService {
         ]);
         return {
             ...admin, id: userId, email: '', imageUrl: null, role: 'ADMIN', branchIds: branches.map((branch) => branch.id), branches, tenantId,
-            cafeName: tenant.name, platformAdmin: false, viewing: true, permissions: permissionsOf('ADMIN', []),
+            cafeName: tenant.name, platformAdmin: false, viewing: true, permissions: permissionsOf('ADMIN', []), features: await featuresOf(tenantId),
         };
     }
 
@@ -256,6 +257,8 @@ export class AuthService {
             platformAdmin: user.role === 'SUPER_ADMIN' && user.tenant.isPlatform,
             ...(user.tenant.isPlatform && { platformRole: user.platformRole === 'OWNER' ? 'OWNER' : 'SUPPORT', platformPermissions: readPermissions(user.platformPermissions), twoFactor: Boolean(user.twoFactorAt), mustSetUpTwoFactor: !user.twoFactorAt && (await getSettings()).requireTwoFactor }),
             permissions: permissionsOf(user.role, await permissionChanges(user.tenantId)),
+            /** What the cafe's plan includes. */
+            features: await featuresOf(user.tenantId),
             createdAt: user.createdAt,
             updatedAt: user.updatedAt,
         };

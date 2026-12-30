@@ -27,6 +27,8 @@ export interface User {
     viewing?: boolean;
     /** What the owner allows this person's role to do. */
     permissions?: string[];
+    /** What the cafe's plan includes. */
+    features?: string[];
     createdAt: string;
     updatedAt: string;
 }

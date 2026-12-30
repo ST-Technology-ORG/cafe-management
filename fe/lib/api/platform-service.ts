@@ -13,10 +13,12 @@ export interface Plan {
     monthlyPrice: number | null;
     yearlyPrice: number | null;
     isActive: boolean;
+    /** Keys of what is included; see utils/features. */
+    features: string[];
     /** How many cafes are on it. */
     cafes?: number;
 }
-export type PlanInput = Record<'name' | 'branchesLimit' | 'seatsLimit' | 'menuItemsLimit' | 'monthlyPrice' | 'yearlyPrice', string> & { isActive: boolean };
+export type PlanInput = Record<'name' | 'branchesLimit' | 'seatsLimit' | 'menuItemsLimit' | 'monthlyPrice' | 'yearlyPrice', string> & { isActive: boolean; features: string[] };
 
 export type BillingState = 'NONE' | 'FREE' | 'TRIAL' | 'PAID' | 'DUE_SOON' | 'GRACE' | 'OVERDUE';
 export interface Billing {

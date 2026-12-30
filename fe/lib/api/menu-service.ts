@@ -118,8 +118,8 @@ export const menuService = {
     },
 
     // Public endpoint for customer menu browsing
-    async getPublicMenu(branchId: string): Promise<{ branch: Branch; menuItems: MenuItem[] }> {
-        const response = await apiClient.get<{ branch?: Partial<Branch>; menuItems?: MenuItem[] }>(`/menu/${branchId}`);
+    async getPublicMenu(branchId: string): Promise<{ branch: Branch; menuItems: MenuItem[]; canOrder: boolean; hasVoice: boolean }> {
+        const response = await apiClient.get<{ branch?: Partial<Branch>; menuItems?: MenuItem[]; canOrder?: boolean; hasVoice?: boolean }>(`/menu/${branchId}`);
         const data = response.data;
 
         if (!data.branch?.id || !data.branch.name || !data.branch.location) {
@@ -139,6 +139,8 @@ export const menuService = {
                 updatedAt: data.branch.updatedAt,
             },
             menuItems: (data.menuItems || []).map(normalizeMenuItem),
+            canOrder: data.canOrder !== false,
+            hasVoice: data.hasVoice !== false,
         };
     },
 };

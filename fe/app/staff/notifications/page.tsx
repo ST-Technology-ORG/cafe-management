@@ -1,5 +1,6 @@
 'use client';
 
+import { inPlan } from '@/lib/utils/features';
 import { orderNumber } from '@/lib/utils/order-number';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
@@ -67,7 +68,7 @@ const mergeOrderNotifications = (
 export default function StaffNotificationsPage() {
     const { user, selectedBranchId } = useAuthStore();
     const currentBranchId = selectedBranchId || '';
-    const canSeeStock = Boolean(user) && user?.role !== UserRole.EMPLOYEE;
+    const canSeeStock = Boolean(user) && user?.role !== UserRole.EMPLOYEE && inPlan(user, 'inventory');
     const lowStock = useLoad(
         async () => (canSeeStock && currentBranchId ? operationsService.lowStock(currentBranchId) : []),
         [canSeeStock, currentBranchId],

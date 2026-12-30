@@ -5,6 +5,7 @@ import { authenticate, AuthRequest } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
 import { ACTIVITY_AREAS, logged } from '../../utils/activity';
 import { safeErrorMessage } from '../../utils/errors';
+import { requireFeature } from '../../utils/features';
 import { canHave, forgetPermissions, Permission, PERMISSION_KEYS, permissionChanges, permissionsOf, requirePermission, STAFF_ROLES, StaffRole } from '../../utils/permissions';
 import { getPrintSettings, savePrintSettings } from './print-settings';
 
@@ -73,10 +74,11 @@ const PERMISSION_NAMES: Record<Permission, string> = {
 };
 const roleName = (role: unknown) => (role === 'MANAGER' ? 'Managers' : 'Staff');
 
-router.get('/roles', ownerOnly, handle((tenantId) => rolesView(tenantId)));
+router.get('/roles', ownerOnly, requireFeature('roles'), handle((tenantId) => rolesView(tenantId)));
 router.put(
     '/roles',
     ownerOnly,
+    requireFeature('roles'),
     logged('settings', ({ body }) => `${roleName(body.role)} ${body.allowed ? 'can now' : 'can no longer'} ${PERMISSION_NAMES[body.permission as Permission]}`),
     handle((tenantId, req) => setPermission(tenantId, req.body?.role, req.body?.permission, req.body?.allowed))
 );
@@ -110,6 +112,6 @@ export const listActivity = async (tenantId: string, query: Record<string, unkno
         rows: rows.slice(0, PAGE).map(({ id, area: kind, summary, userName, createdAt, branchId }) => ({ id, area: kind, summary, userName, createdAt, branch: (branchId && branches.get(branchId)) || null })),
     };
 };
-router.get('/activity', ownerOnly, handle((tenantId, req) => listActivity(tenantId, req.query)));
+router.get('/activity', ownerOnly, requireFeature('activityLog'), handle((tenantId, req) => listActivity(tenantId, req.query)));
 
 export default router;

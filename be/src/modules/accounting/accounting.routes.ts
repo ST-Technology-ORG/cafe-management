@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { authenticate, AuthRequest } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
 import { logged, rupees } from '../../utils/activity';
+import { requireFeature } from '../../utils/features';
 import { requirePermission } from '../../utils/permissions';
 import { AccountingError, parseDay } from './accounting.common';
 import { AccountingService } from './accounting.service';
@@ -13,7 +14,7 @@ const router: Router = Router();
 
 router.use(authenticate);
 router.use(requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'));
-router.use(requirePermission('accounting'));
+router.use(requireFeature('accounting'), requirePermission('accounting'));
 /** Things that shape the whole cafe's books are for the owner; managers work within their branches. */
 const ownerOnly = requireRole('ADMIN', 'SUPER_ADMIN');
 

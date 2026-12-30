@@ -8,6 +8,7 @@ import BranchSelector from '@/components/ui/BranchSelector';
 import { UserRole } from '@/lib/types';
 import { cn } from '@/lib/utils/cn';
 import { userCan } from '@/lib/hooks/use-can';
+import { inPlan } from '@/lib/utils/features';
 import { useLowStock } from '@/lib/hooks/useLowStock';
 import Icon from './Icon';
 import MenuSearch from './MenuSearch';
@@ -36,7 +37,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const isPos = pathname === '/staff/orders';
     const canSearchOrders = user?.role !== UserRole.EMPLOYEE;
     // Stock is managed by admins and managers only.
-    const lowStock = useLowStock(selectedBranchId, Boolean(user) && user?.role !== UserRole.EMPLOYEE && userCan(user, 'stock'));
+    const lowStock = useLowStock(selectedBranchId, Boolean(user) && user?.role !== UserRole.EMPLOYEE && userCan(user, 'stock') && inPlan(user, 'inventory'));
 
     useEffect(() => {
         if (hasHydrated) void refreshUser();

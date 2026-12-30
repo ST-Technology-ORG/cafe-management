@@ -10,6 +10,7 @@ import { Plan, PlanInput, platformService } from '@/lib/api/platform-service';
 import { useLoad } from '@/lib/hooks/use-load';
 import { toast } from '@/lib/store/toast-store';
 import { formatRs } from '@/lib/utils/currency';
+import { FEATURES, missingFrom } from '@/lib/utils/features';
 
 const NUMBERS = [
     { key: 'monthlyPrice', label: 'Price for a month (Rs.)', hint: 'Empty = not sold by the month.', min: 0, step: 0.01 },
@@ -23,13 +24,28 @@ function PlanForm({ plan, onClose, onSaved }: { plan: Plan | null; onClose: () =
     const [form, setForm] = useState<PlanInput>(() => ({
         name: plan?.name ?? '',
         isActive: plan?.isActive ?? true,
+        features: plan?.features ?? FEATURES.map(({ key }) => key),
         ...(Object.fromEntries(NUMBERS.map(({ key }) => [key, String(plan?.[key] ?? '')])) as Record<(typeof NUMBERS)[number]['key'], string>),
     }));
+    const has = (key: string) => form.features.includes(key);
+    const toggle = (key: string) => setForm({ ...form, features: has(key) ? form.features.filter((entry) => entry !== key) : [...form.features, key] });
+    const taken = plan?.cafes ? plan.features.filter((key) => !has(key)) : [];
     return (
         <FormDialog title={plan ? `Edit ${plan.name}` : 'New plan'} action="Save plan" onClose={onClose} onSave={async () => { await platformService.savePlan(plan?.id ?? null, form); toast.success('Plan saved'); onSaved(); }}>
-            {Boolean(plan?.cafes) && <p className="rounded-lg bg-[#fff0c2] p-3 text-[#6e4a00]">{plan!.cafes} {plan!.cafes === 1 ? 'cafe is' : 'cafes are'} on this plan. New limits count for them right away, and the new price from their next payment.</p>}
+            {Boolean(plan?.cafes) && <p className="rounded-lg bg-[#fff0c2] p-3 text-[#6e4a00]">{plan!.cafes} {plan!.cafes === 1 ? 'cafe is' : 'cafes are'} on this plan. New limits and features count for them right away, and the new price from their next payment.</p>}
             <Field label="Name" required maxLength={40} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
             {NUMBERS.map(({ key, ...field }) => <Field key={key} type="number" {...field} value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />)}
+            <fieldset className="space-y-3">
+                <legend className="mb-1 font-medium">Features</legend>
+                <p className="text-[13px] text-[#5b6472]">Orders, the menu, tables, payments, staff and printing are in every plan.</p>
+                {FEATURES.map(({ key, name, text }) => (
+                    <label key={key} className="flex cursor-pointer gap-3">
+                        <input type="checkbox" checked={has(key)} onChange={() => toggle(key)} />
+                        <span><b className="block font-semibold">{name}</b><span className="text-[#5b6472]">{text}</span></span>
+                    </label>
+                ))}
+            </fieldset>
+            {taken.length > 0 && <p role="status" className="rounded-lg bg-[#fff0c2] p-3 text-[#6e4a00]">{plan!.cafes} {plan!.cafes === 1 ? 'cafe loses' : 'cafes lose'}: {FEATURES.filter(({ key }) => taken.includes(key)).map(({ name }) => name).join(', ')}. Their data is kept, and is back when you tick it again.</p>}
             {plan?.slug === 'starter'
                 ? <p>New cafes start on this plan, so it is always offered.</p>
                 : <label className="flex items-center gap-2"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} /> Offer this plan to cafes</label>}
@@ -60,6 +76,7 @@ export default function PlatformPlansPage() {
                             { label: 'Branches', numeric: true, render: (plan) => plan.branchesLimit ?? 'No limit' },
                             { label: 'Staff', numeric: true, render: (plan) => plan.seatsLimit ?? 'No limit' },
                             { label: 'Menu items', numeric: true, render: (plan) => plan.menuItemsLimit ?? 'No limit' },
+                            { label: 'Features', render: (plan) => { const missing = missingFrom(plan.features); return missing.length ? <span title={`Without ${missing.join(', ')}`}>{FEATURES.length - missing.length} of {FEATURES.length}</span> : 'All'; } },
                             { label: 'Cafes on it', numeric: true, render: (plan) => plan.cafes ?? 0 },
                         ]}
                         actions={canChange ? (plan) => <RowButton onClick={() => setEditing(plan)}>Edit</RowButton> : undefined}

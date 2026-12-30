@@ -6,6 +6,7 @@ import { requireRole } from '../../middleware/rbac';
 import prisma from '../../config/database';
 import { AuthRequest } from '../../middleware/auth';
 import { changesBetween, logged } from '../../utils/activity';
+import { requireFeature } from '../../utils/features';
 import { requirePermission } from '../../utils/permissions';
 import { uploadEmployeeImage, uploadBranchImage } from '../../middleware/upload';
 
@@ -24,6 +25,7 @@ router.use(authenticate);
 // Reports (accessible to admins and managers/staff)
 router.get(
     '/reports/overview',
+    requireFeature('reports'),
     requirePermission('reports'),
     AdminController.getReportOverview
 );

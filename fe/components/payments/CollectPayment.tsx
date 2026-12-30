@@ -15,6 +15,7 @@ import { toast } from '@/lib/store/toast-store';
 import { Order, OrderStatus, PaymentMethod } from '@/lib/types';
 import { billLines, billTitle, billTotals } from '@/lib/utils/bills';
 import { cn } from '@/lib/utils/cn';
+import { inPlan } from '@/lib/utils/features';
 import { formatRs } from '@/lib/utils/currency';
 import { formatDate } from '@/lib/utils/format';
 import { orderNumber } from '@/lib/utils/order-number';
@@ -60,6 +61,7 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
     const isOwner = useAuthStore((state) => state.isAdmin());
     const [skipped, setSkipped] = useState<string[]>([]);
     const canDiscount = useCan('discounts');
+    const hasCoupons = useAuthStore((state) => inPlan(state.user, 'offers'));
     const [method, setMethod] = useState<PaymentMethod>(orders[0]?.paymentMethod ?? PaymentMethod.CASH_PAYMENT);
     // Empty until staff choose one, so a discount already given on an order is kept.
     const [percentText, setPercentText] = useState<string | null>(null);
@@ -141,7 +143,7 @@ function BillForm({ orders, onPaid }: { orders: Order[]; onPaid: (orders: Order[
                         <li key={line.key} className="flex justify-between gap-3"><span><b className="mr-1.5">{line.quantity}x</b>{line.name}</span><span className="flex-none tabular-nums">{formatRs(line.amount)}</span></li>
                     ))}
                 </ul>
-                <Coupon coupon={coupon} />
+                {hasCoupons && <Coupon coupon={coupon} />}
                 {offer ? <p className="text-sm text-[#5b6472]">The coupon takes the place of any other discount on this bill.</p> : canDiscount && <section>
                     <h3 className="mb-2 text-sm font-semibold">Discount on the whole bill</h3>
                     <div className="flex flex-wrap gap-1.5">

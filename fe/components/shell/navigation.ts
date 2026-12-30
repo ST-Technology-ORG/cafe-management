@@ -1,6 +1,7 @@
 import type { Permission } from '@/lib/api/settings-service';
 import { userCan } from '@/lib/hooks/use-can';
 import { User, UserRole } from '@/lib/types';
+import { Feature, inPlan } from '@/lib/utils/features';
 import type { IconName } from './Icon';
 
 export interface NavChild {
@@ -9,6 +10,8 @@ export interface NavChild {
     roles?: UserRole[];
     /** What the owner must have allowed this role to do. */
     needs?: Permission;
+    /** What the cafe's plan must include. */
+    feature?: Feature;
 }
 
 /** A page, or a section that folds open to show its pages. */
@@ -17,6 +20,7 @@ export interface NavItem {
     icon: IconName;
     roles: UserRole[];
     needs?: Permission;
+    feature?: Feature;
     href?: string;
     children?: NavChild[];
 }
@@ -41,8 +45,8 @@ const items: NavItem[] = [
         children: [
             { name: 'Menu Items', href: '/admin/menu' },
             { name: 'Categories', href: '/admin/category' },
-            { name: 'Recipes', href: '/admin/recipes' },
-            { name: 'Offers & Coupons', href: '/admin/offers' },
+            { name: 'Recipes', href: '/admin/recipes', feature: 'inventory' },
+            { name: 'Offers & Coupons', href: '/admin/offers', feature: 'offers' },
         ],
     },
     {
@@ -51,7 +55,7 @@ const items: NavItem[] = [
         roles: managers,
         children: [
             { name: 'Tables', href: '/admin/tables' },
-            { name: 'Reservations', href: '/admin/reservations' },
+            { name: 'Reservations', href: '/admin/reservations', feature: 'reservations' },
         ],
     },
     {
@@ -59,6 +63,7 @@ const items: NavItem[] = [
         icon: 'box',
         roles: managers,
         needs: 'stock',
+        feature: 'inventory',
         children: [
             { name: 'Stock Items', href: '/admin/inventory' },
             { name: 'Purchases', href: '/admin/purchases' },
@@ -71,19 +76,19 @@ const items: NavItem[] = [
         roles: managers,
         needs: 'accounting',
         children: [
-            { name: 'Overview', href: '/admin/accounting/overview' },
+            { name: 'Overview', href: '/admin/accounting/overview', feature: 'accounting' },
             { name: 'Payments', href: '/admin/payments' },
-            { name: 'Expenses', href: '/admin/expenses' },
-            { name: 'Money Owed', href: '/admin/accounting/owed' },
-            { name: 'Journal', href: '/admin/accounting/journal' },
-            { name: 'Accounts', href: '/admin/accounting/accounts' },
-            { name: 'Financial Reports', href: '/admin/accounting/reports' },
-            { name: 'Accounting Settings', href: '/admin/accounting/settings', roles: admins },
+            { name: 'Expenses', href: '/admin/expenses', feature: 'accounting' },
+            { name: 'Money Owed', href: '/admin/accounting/owed', feature: 'accounting' },
+            { name: 'Journal', href: '/admin/accounting/journal', feature: 'accounting' },
+            { name: 'Accounts', href: '/admin/accounting/accounts', feature: 'accounting' },
+            { name: 'Financial Reports', href: '/admin/accounting/reports', feature: 'accounting' },
+            { name: 'Accounting Settings', href: '/admin/accounting/settings', feature: 'accounting', roles: admins },
         ],
     },
-    { name: 'Sales Reports', href: '/admin/reports', icon: 'chart', roles: managers, needs: 'reports' },
-    { name: 'Customers', href: '/admin/customers', icon: 'users', roles: managers, needs: 'reports' },
-    { name: 'Loyalty', href: '/admin/loyalty', icon: 'gift', roles: managers, needs: 'loyalty' },
+    { name: 'Sales Reports', href: '/admin/reports', icon: 'chart', roles: managers, needs: 'reports', feature: 'reports' },
+    { name: 'Customers', href: '/admin/customers', icon: 'users', roles: managers, needs: 'reports', feature: 'reports' },
+    { name: 'Loyalty', href: '/admin/loyalty', icon: 'gift', roles: managers, needs: 'loyalty', feature: 'loyalty' },
     { name: 'Staff', href: '/admin/employees', icon: 'staff', roles: managers, needs: 'staff' },
     { name: 'Branches', href: '/admin/branches', icon: 'shop', roles: admins },
     {
@@ -92,16 +97,16 @@ const items: NavItem[] = [
         roles: managers,
         children: [
             { name: 'Bills & Printing', href: '/admin/settings/printing', needs: 'printing' },
-            { name: 'User Roles', href: '/admin/settings/roles', roles: admins },
-            { name: 'Activity Log', href: '/admin/settings/activity', roles: admins },
+            { name: 'User Roles', href: '/admin/settings/roles', feature: 'roles', roles: admins },
+            { name: 'Activity Log', href: '/admin/settings/activity', feature: 'activityLog', roles: admins },
             { name: 'Plan & Billing', href: '/admin/settings/billing', roles: admins },
         ],
     },
 ];
 
-type Viewer = Pick<User, 'role' | 'permissions'> | null | undefined;
-const mayOpen = (viewer: Viewer, { roles, needs }: Pick<NavChild, 'roles' | 'needs'>) =>
-    Boolean(viewer && (!roles || roles.includes(viewer.role)) && (!needs || userCan(viewer, needs)));
+type Viewer = Pick<User, 'role' | 'permissions' | 'features'> | null | undefined;
+const mayOpen = (viewer: Viewer, { roles, needs, feature }: Pick<NavChild, 'roles' | 'needs' | 'feature'>) =>
+    Boolean(viewer && (!roles || roles.includes(viewer.role)) && (!needs || userCan(viewer, needs)) && (!feature || inPlan(viewer, feature)));
 
 export const navigationFor = (viewer: Viewer): NavItem[] =>
     items
@@ -109,11 +114,14 @@ export const navigationFor = (viewer: Viewer): NavItem[] =>
         .map((item) => ({ ...item, children: item.children?.filter((child) => mayOpen(viewer, child)) }))
         .filter((item) => item.href || item.children?.length);
 
-/** Whether this page is in the menu, but not for this person. */
-export const isClosedPage = (pathname: string, viewer: Viewer) => {
+const isOpen = (pathname: string, viewer: Viewer) => navigationFor(viewer).some((item) => isItemActive(pathname, item));
+
+/** Whether this page is in the menu, but not for this person: because of the plan, or of their role. */
+export const closedBecause = (pathname: string, viewer: Viewer): 'plan' | 'role' | null => {
     const covers = (href?: string) => Boolean(href && isActivePath(pathname, href));
     const known = items.some((item) => covers(item.href) || item.children?.some((child) => covers(child.href)));
-    return known && !navigationFor(viewer).some((item) => isItemActive(pathname, item));
+    if (!known || isOpen(pathname, viewer)) return null;
+    return isOpen(pathname, viewer && { ...viewer, features: undefined }) ? 'plan' : 'role';
 };
 
 export const isActivePath = (pathname: string, href: string) =>
