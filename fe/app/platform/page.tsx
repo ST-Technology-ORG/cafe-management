@@ -36,14 +36,19 @@ export default function PlatformOverviewPage() {
     const { data, failed, reload } = useLoad(() => platformService.insights(), []);
     if (!data) return <LoadState failed={failed} onRetry={() => void reload()} />;
     const thisMonth = data.months[data.months.length - 1];
+    // Staff who may not see money get no income at all from the server.
+    const { monthlyValue } = data;
+    const seesMoney = monthlyValue !== null;
 
     return (
         <>
             <PageHeader title="Overview" description="How the whole platform is doing." />
             <StatCards
                 stats={[
-                    { label: 'Income this month', value: formatRs(thisMonth.income), icon: 'cash' },
-                    { label: 'Paying cafes, per month', value: formatRs(data.monthlyValue), icon: 'trend', note: 'At monthly plan prices' },
+                    ...(seesMoney ? [
+                        { label: 'Income this month', value: formatRs(thisMonth.income), icon: 'cash' as const },
+                        { label: 'Paying cafes, per month', value: formatRs(monthlyValue), icon: 'trend' as const, note: 'At monthly plan prices' },
+                    ] : []),
                     { label: 'Paying cafes', value: data.paying, icon: 'check', note: `${data.trials} on a free trial` },
                     { label: 'All cafes', value: data.totalCafes, icon: 'shop', note: `${thisMonth.cafes} joined this month` },
                     { label: 'Sales of all cafes, 30 days', value: formatRs(data.totalSales), icon: 'chart', note: `${data.totalOrders.toLocaleString('en-IN')} paid orders` },
@@ -73,7 +78,7 @@ export default function PlatformOverviewPage() {
                 />
             </div>
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                <MonthChart title="Income from plans" money points={data.months.map((row) => ({ month: row.month, value: row.income }))} />
+                {seesMoney && <MonthChart title="Income from plans" money points={data.months.map((row) => ({ month: row.month, value: row.income ?? 0 }))} />}
                 <MonthChart title="New cafes" points={data.months.map((row) => ({ month: row.month, value: row.cafes }))} />
             </div>
             <div className="mt-4"><BarList title="Top cafes by sales, 30 days" empty="No paid orders in the last 30 days." rows={data.topCafes.map((row) => ({ id: row.id, name: row.name, note: `${row.orders} paid orders`, value: row.sales }))} /></div>

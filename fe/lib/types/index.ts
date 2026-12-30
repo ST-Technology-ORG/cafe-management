@@ -18,8 +18,9 @@ export interface User {
     tenantId: string;
     /** Manages every cafe from /platform, instead of one cafe. */
     platformAdmin?: boolean;
-    /** SUPPORT can look and help, but not change money or access. */
+    /** OWNER is a super admin and may do everything; SUPPORT is staff, with `platformPermissions`. */
     platformRole?: 'OWNER' | 'SUPPORT';
+    platformPermissions?: string[];
     twoFactor?: boolean;
     mustSetUpTwoFactor?: boolean;
     /** A platform admin looking at this cafe. Nothing can be changed. */

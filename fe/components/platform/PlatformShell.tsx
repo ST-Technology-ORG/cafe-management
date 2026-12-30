@@ -15,6 +15,7 @@ const LINKS: { href: string; name: string; icon: IconName }[] = [
     { href: '/platform/plans', name: 'Plans', icon: 'card' },
     { href: '/platform/announcements', name: 'Announcements', icon: 'bell' },
     { href: '/platform/activity', name: 'Activity', icon: 'clock' },
+    { href: '/platform/team', name: 'Team', icon: 'users' },
     { href: '/platform/settings', name: 'Settings', icon: 'gear' },
 ];
 

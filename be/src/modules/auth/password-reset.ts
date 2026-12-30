@@ -6,6 +6,12 @@ import { composeMail, mailer } from '../../utils/mailer';
 const LINK_MINUTES = 30;
 const MINUTE = 60_000;
 const MAX_LINKS_PER_HOUR = 5;
+export const PLATFORM_PASSWORD = 10;
+export class WeakPassword extends Error {
+    constructor() {
+        super(`Your account can open every cafe, so the password needs at least ${PLATFORM_PASSWORD} characters`);
+    }
+}
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -57,10 +63,12 @@ export const resetPassword = async (token: string, password: string) => {
     const tokenHash = hashToken(token);
     const reset = await prisma.passwordReset.findUnique({
         where: { tokenHash },
-        select: { expiresAt: true, user: { select: { id: true, tenantId: true, name: true, email: true, isActive: true } } },
+        select: { expiresAt: true, user: { select: { id: true, tenantId: true, name: true, email: true, isActive: true, tenant: { select: { isPlatform: true } } } } },
     });
     if (!reset || reset.expiresAt <= new Date() || !reset.user.isActive) return null;
     const { user } = reset;
+    // These accounts reach every cafe, so a short password is not enough. The link stays good for another try.
+    if (user.tenant.isPlatform && password.length < PLATFORM_PASSWORD) throw new WeakPassword();
     const hashed = await bcrypt.hash(password, 10);
 
     const changed = await prisma.$transaction(async (tx) => {
@@ -70,7 +78,8 @@ export const resetPassword = async (token: string, password: string) => {
         await tx.user.update({ where: { id: user.id }, data: { password: hashed, refreshToken: null, passwordChangedAt: new Date() } });
         await tx.passwordReset.deleteMany({ where: { userId: user.id } });
         return true;
-    });
+        // The usual 5 seconds is short for a database that is not on the same machine.
+    }, { maxWait: 20_000, timeout: 20_000 });
     if (!changed) return null;
 
     mailer

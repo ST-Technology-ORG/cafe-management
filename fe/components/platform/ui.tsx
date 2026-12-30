@@ -5,7 +5,7 @@ import Badge, { BadgeProps } from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { errorMessage } from '@/lib/api/operations-service';
-import { Billing, BillingState, Usage } from '@/lib/api/platform-service';
+import { Billing, BillingState, PlatformPermission, Usage } from '@/lib/api/platform-service';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { toast } from '@/lib/store/toast-store';
 import { formatDate } from '@/lib/utils/format';
@@ -74,7 +74,10 @@ export function FormDialog({ title, action, danger, disabled, cancel = 'Cancel',
     );
 }
 
-/** Full access, so money, access and deleting are offered. The server checks it again. */
+/** Whether to offer this to the person signed in. The server checks it again. */
+export const usePlatformCan = (permission: PlatformPermission) =>
+    useAuthStore((state) => state.user?.platformRole === 'OWNER' || Boolean(state.user?.platformPermissions?.includes(permission)));
+/** Super admins only: the team, settings, exports and deleting. */
 export const useFullAccess = () => useAuthStore((state) => state.user?.platformRole === 'OWNER');
 
 const STATES: Record<BillingState, { name: string; variant: BadgeProps['variant'] }> = {

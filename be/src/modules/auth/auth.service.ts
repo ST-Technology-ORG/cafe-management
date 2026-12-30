@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { permissionChanges, permissionsOf } from '../../utils/permissions';
 import { SUSPENDED } from '../../utils/suspension';
 import { makeChallenge, readChallenge, TwoFactorNeeded, useCode } from '../../utils/two-factor';
-import { getSettings } from '../platform/platform.common';
+import { getSettings, readPermissions } from '../platform/platform.common';
 import { provisionCafe } from '../platform/provision';
 
 // JWT secrets must be configured explicitly. A hard-coded fallback would mean
@@ -226,6 +226,7 @@ export class AuthService {
                 branches: true,
                 tenant: true,
                 platformRole: true,
+                platformPermissions: true,
                 twoFactorAt: true,
             },
         });
@@ -253,7 +254,7 @@ export class AuthService {
             tenantId: user.tenantId,
             cafeName: user.tenant.name,
             platformAdmin: user.role === 'SUPER_ADMIN' && user.tenant.isPlatform,
-            ...(user.tenant.isPlatform && { platformRole: user.platformRole === 'OWNER' ? 'OWNER' : 'SUPPORT', twoFactor: Boolean(user.twoFactorAt), mustSetUpTwoFactor: !user.twoFactorAt && (await getSettings()).requireTwoFactor }),
+            ...(user.tenant.isPlatform && { platformRole: user.platformRole === 'OWNER' ? 'OWNER' : 'SUPPORT', platformPermissions: readPermissions(user.platformPermissions), twoFactor: Boolean(user.twoFactorAt), mustSetUpTwoFactor: !user.twoFactorAt && (await getSettings()).requireTwoFactor }),
             permissions: permissionsOf(user.role, await permissionChanges(user.tenantId)),
             createdAt: user.createdAt,
             updatedAt: user.updatedAt,

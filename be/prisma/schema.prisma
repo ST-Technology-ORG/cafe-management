@@ -91,31 +91,33 @@ model Subscription {
 }
 
 model User {
-  id                String          @id @default(uuid())
-  email             String          @unique
-  password          String
-  name              String
-  imageUrl          String?
-  role              UserRole
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
-  refreshToken      String?
-  isActive          Boolean         @default(true)
-  tenantId          String
-  tenant            Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branches          Branch[]        @relation("BranchToUser")
+  id                  String          @id @default(uuid())
+  email               String          @unique
+  password            String
+  name                String
+  imageUrl            String?
+  role                UserRole
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  refreshToken        String?
+  isActive            Boolean         @default(true)
+  tenantId            String
+  tenant              Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branches            Branch[]        @relation("BranchToUser")
   /// Sessions started before this are refused.
-  passwordChangedAt DateTime?
-  passwordResets    PasswordReset[]
-  /// OWNER or SUPPORT. Only means something inside the platform tenant.
-  platformRole      String?
+  passwordChangedAt   DateTime?
+  passwordResets      PasswordReset[]
+  /// OWNER (super admin, may do everything) or SUPPORT (staff). Only means something inside the platform tenant.
+  platformRole        String?
+  /// What a staff member may do; see PLATFORM_PERMISSIONS.
+  platformPermissions String[]        @default([])
   /// Encrypted. It counts only once twoFactorAt is set.
-  twoFactorSecret   String?
-  twoFactorAt       DateTime?
+  twoFactorSecret     String?
+  twoFactorAt         DateTime?
   /// The time step of the last code used, so a code works once.
-  twoFactorStep     Int?
+  twoFactorStep       Int?
   /// Hashes; each is removed when used.
-  recoveryCodes     String[]        @default([])
+  recoveryCodes       String[]        @default([])
 
   @@index([email])
   @@index([tenantId])

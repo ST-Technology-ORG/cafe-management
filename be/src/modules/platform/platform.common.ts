@@ -10,11 +10,18 @@ export class PlatformError extends Error {
 }
 
 export type PlatformRole = 'OWNER' | 'SUPPORT';
+/** What a super admin can allow a staff member. Looking at cafes needs none; the team, settings, exports and deleting are never on this list. */
+export const PLATFORM_PERMISSIONS = ['support', 'billing', 'plans', 'cafes', 'announcements'] as const;
+export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];
 export interface PlatformAdmin {
     id: string;
     name: string;
     role: PlatformRole;
+    permissions?: PlatformPermission[];
 }
+/** Names saved in the database that no longer exist are dropped. */
+export const readPermissions = (saved: string[]) => PLATFORM_PERMISSIONS.filter((key) => saved.includes(key));
+export const platformCan = (admin: PlatformAdmin, permission: PlatformPermission) => admin.role === 'OWNER' || Boolean(admin.permissions?.includes(permission));
 /** Who the log names when the daily check does something. */
 export const AUTOMATIC: PlatformAdmin = { id: 'automatic', name: 'Automatic', role: 'OWNER' };
 

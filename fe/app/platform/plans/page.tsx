@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import LoadState from '@/components/operations/LoadState';
 import { DataTable, PageHeader, RowButton } from '@/components/operations/ui';
-import { Field, FormDialog, useFullAccess } from '@/components/platform/ui';
+import { Field, FormDialog, usePlatformCan } from '@/components/platform/ui';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { Plan, PlanInput, platformService } from '@/lib/api/platform-service';
@@ -38,7 +38,7 @@ function PlanForm({ plan, onClose, onSaved }: { plan: Plan | null; onClose: () =
 }
 
 export default function PlatformPlansPage() {
-    const fullAccess = useFullAccess();
+    const canChange = usePlatformCan('plans');
     const { data, failed, reload } = useLoad(() => platformService.plans(), []);
     const [editing, setEditing] = useState<Plan | 'new' | null>(null);
     const price = (value: number | null) => (value === null ? 'Not sold' : formatRs(value));
@@ -46,7 +46,7 @@ export default function PlatformPlansPage() {
     return (
         <>
             <PageHeader title="Plans" description="What cafes can choose, what it costs, and what it allows.">
-                {fullAccess && <Button size="sm" onClick={() => setEditing('new')}>New plan</Button>}
+                {canChange && <Button size="sm" onClick={() => setEditing('new')}>New plan</Button>}
             </PageHeader>
             {!data ? <LoadState failed={failed} onRetry={() => void reload()} /> : (
                 <div className="panel">
@@ -62,7 +62,7 @@ export default function PlatformPlansPage() {
                             { label: 'Menu items', numeric: true, render: (plan) => plan.menuItemsLimit ?? 'No limit' },
                             { label: 'Cafes on it', numeric: true, render: (plan) => plan.cafes ?? 0 },
                         ]}
-                        actions={fullAccess ? (plan) => <RowButton onClick={() => setEditing(plan)}>Edit</RowButton> : undefined}
+                        actions={canChange ? (plan) => <RowButton onClick={() => setEditing(plan)}>Edit</RowButton> : undefined}
                     />
                 </div>
             )}

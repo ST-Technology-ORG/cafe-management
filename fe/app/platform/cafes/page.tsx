@@ -5,7 +5,7 @@ import Link from 'next/link';
 import LoadState from '@/components/operations/LoadState';
 import { DataTable, PageHeader, StatCards } from '@/components/operations/ui';
 import AddCafe from '@/components/platform/AddCafe';
-import { BillingBadge, dueText, useFullAccess } from '@/components/platform/ui';
+import { BillingBadge, dueText, usePlatformCan } from '@/components/platform/ui';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { platformService } from '@/lib/api/platform-service';
@@ -16,7 +16,7 @@ import { formatDate, formatTimeAgo } from '@/lib/utils/format';
 const input = 'h-10 rounded-lg border px-3 text-sm';
 
 export default function PlatformCafesPage() {
-    const fullAccess = useFullAccess();
+    const canChange = usePlatformCan('cafes');
     const [adding, setAdding] = useState(false);
     const [typed, setTyped] = useState('');
     const [filters, setFilters] = useState({ search: '', status: '', page: 1 });
@@ -29,7 +29,7 @@ export default function PlatformCafesPage() {
     return (
         <>
             <PageHeader title="Cafes" description="Every cafe that uses the system.">
-                {fullAccess && <Button size="sm" onClick={() => setAdding(true)}>Add a cafe</Button>}
+                {canChange && <Button size="sm" onClick={() => setAdding(true)}>Add a cafe</Button>}
             </PageHeader>
             {adding && <AddCafe onClose={() => { setAdding(false); void reload(); }} />}
             {data && (
