@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { authenticate, AuthRequest } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
 import { ActivityArea, logged, rupees } from '../../utils/activity';
+import { Feature, requireFeature } from '../../utils/features';
 import { Permission, requirePermission } from '../../utils/permissions';
 import { OperationsError, OperationsService, Scope } from './operations.service';
 
@@ -13,18 +14,24 @@ router.use(authenticate);
 router.use(requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'));
 
 // Reading is wider than changing: recipes need the stock items, and money owed needs the suppliers.
-const NEEDS: Record<string, { change: Permission[]; read?: Permission[]; area: ActivityArea; name: string }> = {
-    suppliers: { change: ['stock'], read: ['stock', 'accounting'], area: 'stock', name: 'the supplier' },
-    inventory: { change: ['stock'], read: ['stock', 'menu'], area: 'stock', name: 'the stock item' },
-    purchases: { change: ['stock'], area: 'stock', name: 'a purchase of' },
-    recipes: { change: ['menu'], area: 'menu', name: 'the recipe for' },
-    offers: { change: ['menu'], area: 'menu', name: 'the offer' },
-    expenses: { change: ['accounting'], area: 'accounting', name: 'the expense' },
+const NEEDS: Record<string, { change: Permission[]; read?: Permission[]; feature: Feature; readFeatures?: Feature[]; area: ActivityArea; name: string }> = {
+    suppliers: { change: ['stock'], read: ['stock', 'accounting'], feature: 'inventory', readFeatures: ['inventory', 'accounting'], area: 'stock', name: 'the supplier' },
+    inventory: { change: ['stock'], read: ['stock', 'menu'], feature: 'inventory', area: 'stock', name: 'the stock item' },
+    purchases: { change: ['stock'], feature: 'inventory', area: 'stock', name: 'a purchase of' },
+    recipes: { change: ['menu'], feature: 'inventory', area: 'menu', name: 'the recipe for' },
+    offers: { change: ['menu'], feature: 'offers', area: 'menu', name: 'the offer' },
+    expenses: { change: ['accounting'], feature: 'accounting', area: 'accounting', name: 'the expense' },
 };
 // Bookings are open to every manager, and unknown names are answered by the service.
 const allowed = (kind: 'change' | 'read') => (req: AuthRequest, res: Response, next: NextFunction) => {
     const needs = Object.prototype.hasOwnProperty.call(NEEDS, param(req, 'resource')) ? NEEDS[param(req, 'resource')]! : null;
     return needs ? requirePermission(...(kind === 'read' && needs.read ? needs.read : needs.change))(req, res, next) : next();
+};
+const inPlan = (kind: 'change' | 'read') => (req: AuthRequest, res: Response, next: NextFunction) => {
+    const resource = param(req, 'resource');
+    if (resource === 'reservations') return requireFeature('reservations')(req, res, next);
+    const needs = Object.prototype.hasOwnProperty.call(NEEDS, resource) ? NEEDS[resource]! : null;
+    return needs ? requireFeature(...((kind === 'read' && needs.readFeatures) || [needs.feature]))(req, res, next) : next();
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -68,31 +75,34 @@ const handle =
 const branchQuery = (req: AuthRequest) =>
     typeof req.query.branchId === 'string' && req.query.branchId !== 'all' ? req.query.branchId : undefined;
 
-router.get('/customers', requirePermission('reports', 'loyalty'), handle((scope, req) => OperationsService.customers(scope, branchQuery(req))));
-router.get('/low-stock', requirePermission('stock'), handle((scope, req) => OperationsService.lowStock(scope, branchQuery(req))));
+router.get('/customers', requireFeature('reports'), requirePermission('reports', 'loyalty'), handle((scope, req) => OperationsService.customers(scope, branchQuery(req))));
+router.get('/low-stock', requireFeature('inventory'), requirePermission('stock'), handle((scope, req) => OperationsService.lowStock(scope, branchQuery(req))));
 router.put(
     '/purchases/:id/status',
+    requireFeature('inventory'),
     requirePermission('stock'),
     logged('stock', ({ body }, purchase) => `${body.status === 'RECEIVED' ? 'Received' : 'Cancelled'} a purchase of ${rowName(purchase)}`),
     handle((scope, req) => OperationsService.setPurchaseStatus(scope, param(req, 'id'), req.body?.status))
 );
 
-router.post('/units/suggest', handle((_scope, req) => OperationsService.suggestUnits(req.body || {})));
+router.post('/units/suggest', requireFeature('inventory'), handle((_scope, req) => OperationsService.suggestUnits(req.body || {})));
 router.post(
     '/starter/:kind',
+    (req: AuthRequest, res: Response, next: NextFunction) => (req.params.kind === 'menu' ? next() : requireFeature('inventory')(req, res, next)),
     (req: AuthRequest, res: Response, next: NextFunction) => requirePermission(req.params.kind === 'menu' ? 'menu' : 'stock')(req, res, next),
     logged('menu', (req, answer) => `Added ${answer.added} starter ${req.params.kind === 'menu' ? 'dishes' : 'stock items'}`),
     handle((scope, req) => OperationsService.addStarterData(scope, param(req, 'kind'), req.body?.branchId), 201)
 );
 
-router.get('/:resource', allowed('read'), handle((scope, req) => OperationsService.list(param(req, 'resource'), scope, branchQuery(req))));
-router.post('/:resource', allowed('change'), log('Added'), handle((scope, req) => OperationsService.create(param(req, 'resource'), scope, req.body || {}), 201));
+router.get('/:resource', inPlan('read'), allowed('read'), handle((scope, req) => OperationsService.list(param(req, 'resource'), scope, branchQuery(req))));
+router.post('/:resource', inPlan('change'), allowed('change'), log('Added'), handle((scope, req) => OperationsService.create(param(req, 'resource'), scope, req.body || {}), 201));
 router.put(
     '/:resource/:id',
+    inPlan('change'),
     allowed('change'),
     log('Changed'),
     handle((scope, req) => OperationsService.update(param(req, 'resource'), scope, param(req, 'id'), req.body || {}))
 );
-router.delete('/:resource/:id', allowed('change'), log('Deleted'), handle((scope, req) => OperationsService.remove(param(req, 'resource'), scope, param(req, 'id'))));
+router.delete('/:resource/:id', inPlan('change'), allowed('change'), log('Deleted'), handle((scope, req) => OperationsService.remove(param(req, 'resource'), scope, param(req, 'id'))));
 
 export default router;

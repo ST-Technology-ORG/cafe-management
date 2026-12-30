@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { composeMail, mailer } from '../../utils/mailer';
+import { Feature, FEATURE_KEYS, FEATURES, forgetFeatures, includedIn } from '../../utils/features';
 import { forgetSuspension } from '../../utils/suspension';
 import { businessDay, dateToDay, dayStart, dayToDate, parseAmount, parseDay, parseText, today, toRupees } from '../accounting/accounting.common';
 import { AUTOMATIC, billingOf, CAFES, changeCafe, daysUntil, getSettings, inTransaction, logPlatform, PlatformAdmin, PlatformError, Settings } from './platform.common';
@@ -23,11 +24,12 @@ const blank = (raw: unknown) => raw === null || raw === undefined || raw === '';
 
 // ---- Plans ----
 export const planSelect = {
-    id: true, slug: true, name: true, branchesLimit: true, seatsLimit: true, menuItemsLimit: true, monthlyPrice: true, yearlyPrice: true, isActive: true,
+    id: true, slug: true, name: true, branchesLimit: true, seatsLimit: true, menuItemsLimit: true, monthlyPrice: true, yearlyPrice: true, isActive: true, withoutFeatures: true,
 } satisfies Prisma.PlanSelect;
 type PlanRow = Prisma.PlanGetPayload<{ select: typeof planSelect }>;
-export const showPlan = (plan: PlanRow) => ({
+export const showPlan = ({ withoutFeatures, ...plan }: PlanRow) => ({
     ...plan,
+    features: includedIn(withoutFeatures),
     monthlyPrice: plan.monthlyPrice === null ? null : Number(plan.monthlyPrice),
     yearlyPrice: plan.yearlyPrice === null ? null : Number(plan.yearlyPrice),
 });
@@ -44,6 +46,7 @@ export const listPlans = async () => {
 const parsePlan = (body: Record<string, unknown>) => {
     const price = (key: string, label: string) => (blank(body[key]) ? null : toRupees(parseAmount(body[key], label, { zero: true })));
     const limit = (key: string, label: string) => (blank(body[key]) ? null : wholeNumber(body[key], label, 1, 100_000));
+    if (body.features !== undefined && (!Array.isArray(body.features) || body.features.some((key) => !FEATURE_KEYS.includes(key as Feature)))) throw new PlatformError(400, 'Choose the features of this plan');
     if (body.isActive !== undefined && typeof body.isActive !== 'boolean') throw new PlatformError(400, 'Choose whether the plan is offered');
     return {
         name: parseText(body.name, 'Name', { required: true, max: 40 }),
@@ -53,6 +56,8 @@ const parsePlan = (body: Record<string, unknown>) => {
         seatsLimit: limit('seatsLimit', 'Staff accounts'),
         menuItemsLimit: limit('menuItemsLimit', 'Menu items'),
         isActive: body.isActive !== false,
+        // Left as they are when the form does not say anything about features.
+        ...(Array.isArray(body.features) && { withoutFeatures: FEATURE_KEYS.filter((key) => !(body.features as unknown[]).includes(key)) }),
     };
 };
 const FIELDS = { name: 'name', monthlyPrice: 'monthly price', yearlyPrice: 'yearly price', branchesLimit: 'branches', seatsLimit: 'staff accounts', menuItemsLimit: 'menu items', isActive: 'offered' } as const;
@@ -68,7 +73,7 @@ export const createPlan = async (admin: PlatformAdmin, body: Record<string, unkn
     return listPlans();
 };
 
-/** New limits count at once for every cafe on the plan. Prices only matter for payments recorded from now on. */
+/** New limits and features count at once for every cafe on the plan. Prices only matter for payments recorded from now on. */
 export const updatePlan = async (admin: PlatformAdmin, id: string, body: Record<string, unknown>) => {
     const data = parsePlan(body);
     await inTransaction(async (tx) => {
@@ -77,14 +82,24 @@ export const updatePlan = async (admin: PlatformAdmin, id: string, body: Record<
         const before = showPlan(row);
         if (before.slug === 'starter' && !data.isActive) throw new PlatformError(409, 'New cafes start on this plan, so it cannot be retired');
         const changes = (Object.keys(FIELDS) as (keyof typeof FIELDS)[]).filter((key) => before[key] !== data[key]).map((key) => `${FIELDS[key]} ${shown(before[key])} to ${shown(data[key])}`);
+        const after = data.withoutFeatures ? includedIn(data.withoutFeatures) : before.features;
+        const names = (keys: Feature[]) => keys.map((key) => FEATURES[key]).join(' and ');
+        const added = after.filter((key) => !before.features.includes(key));
+        const removed = before.features.filter((key) => !after.includes(key));
+        if (added.length) changes.push(`now with ${names(added)}`);
+        if (removed.length) changes.push(`now without ${names(removed)}`);
         if (!changes.length) return;
         await tx.plan.update({ where: { id }, data });
         await logPlatform(tx, admin, 'plan', `Changed the plan ${before.name}: ${changes.join(', ')}`);
     });
+    forgetFeatures();
     return listPlans();
 };
 
-/** A smaller plan removes nothing the cafe already has; it only stops them adding more. What was paid for stays paid. */
+/**
+ * A smaller plan deletes nothing. The cafe cannot add more than its limits, and features it no longer has are closed
+ * but keep their data, so everything is back after an upgrade. What was paid for stays paid.
+ */
 export const changePlan = async (admin: PlatformAdmin, id: string, planId: unknown) => {
     const plan = typeof planId === 'string' ? await prisma.plan.findUnique({ where: { id: planId }, select: { id: true, name: true, isActive: true } }) : null;
     if (!plan?.isActive) throw new PlatformError(400, 'Choose a plan');
@@ -102,6 +117,7 @@ export const changePlan = async (admin: PlatformAdmin, id: string, planId: unkno
         await tx.tenant.update({ where: { id }, data: { planId: plan.id, requestedPlanId: null, requestedPlanAt: null } });
         return `Moved ${cafe.name} from ${current?.plan.name ?? 'no plan'} to ${plan.name}`;
     });
+    forgetFeatures(id);
 };
 
 export const dismissPlanRequest = (admin: PlatformAdmin, id: string) =>

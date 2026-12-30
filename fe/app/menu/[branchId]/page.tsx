@@ -35,6 +35,8 @@ function PublicMenuPageContent() {
     const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
     const [branch, setBranch] = useState<Branch | null>(null);
     const [isLoading, setIsLoading] = useState(true);
+    // What the cafe's plan lets customers do here.
+    const [offers, setOffers] = useState({ canOrder: true, hasVoice: false });
     const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
     const [searchQuery, setSearchQuery] = useState('');
     const [currentTab, setCurrentTab] = useState<'MENU' | 'ORDERS'>('MENU');
@@ -90,6 +92,7 @@ function PublicMenuPageContent() {
             const data = await menuService.getPublicMenu(branchId);
             setBranch(data.branch);
             setMenuItems(data.menuItems);
+            setOffers({ canOrder: data.canOrder, hasVoice: data.hasVoice });
             setSelectedCategory(previousCategory =>
                 resolveMenuCategoryForBranch(data.menuItems, branchId, previousCategory)
             );
@@ -270,7 +273,7 @@ function PublicMenuPageContent() {
                                 )}
                             </div>
 
-                            <button
+                            {offers.canOrder && <button
                                 onClick={() => setIsCartOpen(true)}
                                 className="relative p-2 text-gray-900 hover:text-black transition-colors"
                                 aria-label="Open cart"
@@ -281,7 +284,7 @@ function PublicMenuPageContent() {
                                         {cartItemCount}
                                     </span>
                                 )}
-                            </button>
+                            </button>}
                         </div>
 
                         <div className="mt-3">
@@ -300,8 +303,9 @@ function PublicMenuPageContent() {
                     </div>
                 </div>
 
+                {!offers.canOrder && <p className="mt-4 rounded-xl bg-brand-50 px-3 py-2 text-sm text-brand-700">Please order with our staff.</p>}
                 {/* Tabs row (Waffles / Food / Live Orders) */}
-                <div className="mt-4 flex items-center gap-3">
+                <div className={offers.canOrder ? 'mt-4 flex items-center gap-3' : 'hidden'}>
                     <div className="flex-1 flex items-center justify-center gap-3">
                         <button
                             className={currentTab === 'MENU' ? 'tab-active' : 'tab-outline'}
@@ -400,7 +404,7 @@ function PublicMenuPageContent() {
                                                         </span>
                                                     )}
                                                 </button>
-                                                {getItemQuantity(item.id) === 0 ? (
+                                                {!offers.canOrder ? null : getItemQuantity(item.id) === 0 ? (
                                                     <button
                                                         onClick={() => handleAddToCart(item)}
                                                         disabled={!isItemAvailable(item)}
@@ -443,7 +447,7 @@ function PublicMenuPageContent() {
             </div>
 
             {/* Mobile fixed checkout bar */}
-            {cartItemCount > 0 && (
+            {offers.canOrder && cartItemCount > 0 && (
                 <div className="fixed bottom-4 left-0 right-0 z-40 flex items-center justify-center px-4">
                     <div className="w-full max-w-md glass-card border border-gray-200 px-4 py-3 rounded-full flex items-center justify-between gap-4">
                         <div className="flex items-center gap-3">
@@ -458,7 +462,7 @@ function PublicMenuPageContent() {
 
             <CartSidebar isOpen={isCartOpen} onClose={() => setIsCartOpen(false)} />
 
-            <VoiceAssistant
+            {offers.hasVoice && <VoiceAssistant
                 branchId={branchId}
                 branchName={branch.name}
                 menuItems={menuItems}
@@ -469,7 +473,7 @@ function PublicMenuPageContent() {
                     setCurrentTab('MENU');
                     setSelectedCategory(category && categories.includes(category) ? category : 'ALL');
                 }}
-            />
+            />}
 
             {/* Menu Item Image Preview */}
             {previewImage && (

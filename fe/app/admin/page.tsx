@@ -12,12 +12,13 @@ import { PageHeader, Tabs } from '@/components/operations/ui';
 import { reportService } from '@/lib/api/report-service';
 import { useLoad } from '@/lib/hooks/use-load';
 import { useAuthStore } from '@/lib/store/auth-store';
+import { inPlan } from '@/lib/utils/features';
 
 const TABS = [
-    { id: 'overview', name: 'Overview', icon: 'home', Page: OverviewTab },
-    { id: 'finance', name: 'Finance', icon: 'wallet', Page: FinanceTab },
-    { id: 'order', name: 'Order', icon: 'orders', Page: OrderTab },
-    { id: 'inventory', name: 'Inventory', icon: 'box', Page: InventoryTab },
+    { id: 'overview', name: 'Overview', icon: 'home', Page: OverviewTab, feature: null },
+    { id: 'finance', name: 'Finance', icon: 'wallet', Page: FinanceTab, feature: 'accounting' },
+    { id: 'order', name: 'Order', icon: 'orders', Page: OrderTab, feature: null },
+    { id: 'inventory', name: 'Inventory', icon: 'box', Page: InventoryTab, feature: 'inventory' },
 ] as const;
 
 const daysAgo = (days: number) => {
@@ -37,6 +38,8 @@ const PERIODS = [
 export default function AdminDashboardPage() {
     const branchId = useAuthStore((state) => state.selectedBranchId);
     const hasManyBranches = useAuthStore((state) => (state.user?.branches?.length ?? 0) > 1);
+    const user = useAuthStore((state) => state.user);
+    const tabs = TABS.filter(({ feature }) => !feature || inPlan(user, feature));
     const [tab, setTab] = useState<(typeof TABS)[number]['id']>('overview');
     const [period, setPeriod] = useState('7');
     const [allBranches, setAllBranches] = useState(false);
@@ -47,7 +50,7 @@ export default function AdminDashboardPage() {
         return reportService.getDashboard({ branchId: scope, from, to });
     }, [scope, period], 60000);
 
-    const { Page } = TABS.find((entry) => entry.id === tab)!;
+    const { Page } = tabs.find((entry) => entry.id === tab) ?? TABS[0];
     const control = 'h-10 rounded-lg border px-3 text-sm';
 
     return (
@@ -64,7 +67,7 @@ export default function AdminDashboardPage() {
                 </select>
             </PageHeader>
             <GettingStarted />
-            <Tabs label="Dashboard sections" tabs={[...TABS]} value={tab} onChange={setTab} />
+            <Tabs label="Dashboard sections" tabs={tabs} value={tab} onChange={setTab} />
             {data && failed && <p role="alert" className="mb-4 rounded-lg bg-[#fff0c2] px-4 py-3 text-sm text-[#6e4a00]">Connection lost. These numbers may be out of date.</p>}
             {data ? <Page data={data} /> : <LoadState failed={failed} onRetry={() => void reload()} />}
         </div>

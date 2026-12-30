@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
+import { featuresOf } from '../../utils/features';
 import { assertMenuItemEntitlement } from '../../utils/entitlements';
 
 type NewToppingInput = {
@@ -466,7 +467,12 @@ export class MenuService {
             orderBy: [{ category: 'asc' }, { name: 'asc' }],
         });
 
+        const features = await featuresOf(branch.tenantId);
+        const canOrder = features.includes('qrOrdering');
         return {
+            // The assistant takes orders, so it is of no use without them.
+            canOrder,
+            hasVoice: canOrder && features.includes('voice'),
             branch: {
                 id: branch.id,
                 name: branch.name,

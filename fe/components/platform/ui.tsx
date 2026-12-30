@@ -8,6 +8,7 @@ import { errorMessage } from '@/lib/api/operations-service';
 import { Billing, BillingState, PlatformPermission, Usage } from '@/lib/api/platform-service';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { toast } from '@/lib/store/toast-store';
+import { missingFrom } from '@/lib/utils/features';
 import { formatDate } from '@/lib/utils/format';
 
 export const control = 'h-10 w-full rounded-lg border px-3 text-sm';
@@ -107,6 +108,12 @@ export const LIMITS = [
 ] as const;
 export const limitText = (plan: { branchesLimit: number | null; seatsLimit: number | null; menuItemsLimit: number | null }) =>
     LIMITS.map(({ name, limit }) => `${name}: ${plan[limit] ?? 'no limit'}`).join(', ');
+
+/** What a plan leaves out, in words; nothing when it has everything. */
+export function MissingFeatures({ features }: { features: string[] }) {
+    const missing = missingFrom(features);
+    return missing.length ? <span className="block text-[#8a5300]">Without: {missing.join(', ')}</span> : <span className="block text-[#15703f]">All features</span>;
+}
 
 export function UsageList({ usage, plan }: { usage: Usage; plan: Parameters<typeof limitText>[0] | null }) {
     return (

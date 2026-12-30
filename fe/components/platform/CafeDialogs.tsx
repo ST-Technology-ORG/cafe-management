@@ -5,8 +5,9 @@ import { addMonths, parseISO } from 'date-fns';
 import { CafeDetail, Plan, platformService, RecordedPayment } from '@/lib/api/platform-service';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { formatRs } from '@/lib/utils/currency';
+import { FEATURES, namesOf } from '@/lib/utils/features';
 import { formatDate } from '@/lib/utils/format';
-import { Choice, dayFromNow, Field, FormDialog, LIMITS, limitText, METHODS } from './ui';
+import { Choice, dayFromNow, Field, FormDialog, LIMITS, limitText, METHODS, MissingFeatures } from './ui';
 
 interface DialogProps {
     cafe: CafeDetail;
@@ -70,6 +71,7 @@ export function PlanDialog({ cafe, plans, onClose, save }: DialogProps & { plans
     const offered = plans.filter((plan) => plan.isActive || plan.id === cafe.plan?.id);
     const chosen = offered.find((plan) => plan.id === planId && plan.id !== cafe.plan?.id);
     const over = chosen ? LIMITS.filter(({ used, limit }) => chosen[limit] !== null && cafe.usage[used] > chosen[limit]!).map(({ name }) => name.toLowerCase()) : [];
+    const lost = chosen ? namesOf((cafe.plan?.features ?? FEATURES.map(({ key }) => key)).filter((key) => !chosen.features.includes(key))) : [];
     return (
         <FormDialog title="Change plan" action="Change plan" disabled={!chosen} onClose={onClose} onSave={() => save(() => platformService.changePlan(cafe.id, planId), `${cafe.name} is now on ${chosen?.name}`)}>
             <p>The new plan starts now. The due date stays the same.</p>
@@ -83,12 +85,14 @@ export function PlanDialog({ cafe, plans, onClose, save }: DialogProps & { plans
                             <span>
                                 <span className="block font-semibold">{plan.name}{current && ' (current)'}{plan.id === cafe.requestedPlanId && ' (they asked for this)'}</span>
                                 <span className="text-[#5b6472]">{limitText(plan)}</span>
+                                <MissingFeatures features={plan.features} />
                             </span>
                         </label>
                     );
                 })}
             </fieldset>
             {over.length > 0 && <p role="status" className="rounded-lg bg-[#fff0c2] p-3 text-[#6e4a00]">This cafe already has more than this plan allows ({over.join(', ')}). It keeps them, but cannot add more.</p>}
+            {lost.length > 0 && <p role="status" className="rounded-lg bg-[#fff0c2] p-3 text-[#6e4a00]">They can no longer use: {lost.join(', ')}. Their data is kept for when they move back.</p>}
         </FormDialog>
     );
 }
