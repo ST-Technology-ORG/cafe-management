@@ -105,15 +105,29 @@ test('looking at a cafe shows only that cafe, changes nothing, and ends when tol
     assert.equal(await prisma.activityLog.count({ where: { tenantId: cafe.tenantId, userName: 'Helper (support)' } }), 1);
 });
 
-test('support admins can look and help, but not touch money or access', async () => {
+test('staff can do exactly what they were given, and nobody but a super admin touches access', async () => {
     const token = signIn(admin.id, platform.tenantId);
-    await prisma.user.update({ where: { id: admin.id }, data: { platformRole: 'SUPPORT' } });
-    assert.equal((await call(`/platform/cafes/${cafe.tenantId}`, token)).status, 200);
-    for (const [path, method] of [
-        [`/cafes/${cafe.tenantId}/suspend`, 'POST'], [`/cafes/${cafe.tenantId}/payments`, 'POST'], [`/cafes/${cafe.tenantId}/plan`, 'PUT'], [`/cafes/${cafe.tenantId}/delete`, 'POST'],
-        [`/cafes/${cafe.tenantId}/export`, 'GET'], ['/plans', 'POST'], ['/settings', 'PUT'], [`/admins/${admin.id}/role`, 'PUT'], ['/cafes', 'POST'], ['/announcements', 'POST'],
-    ]) assert.equal((await call(`/platform${path}`, token, method, method === 'GET' ? undefined : {})).status, 403, path);
-    await prisma.user.update({ where: { id: admin.id }, data: { platformRole: 'OWNER' } });
+    const at = `/cafes/${cafe.tenantId}`;
+    // Empty or wrong input, so whoever is let through gets another answer than 403 and nothing changes.
+    const needs: [string, string, string][] = [
+        ['billing', `${at}/payments`, 'POST'], ['billing', `${at}/due-date`, 'PUT'], ['plans', `${at}/plan`, 'PUT'], ['plans', '/plans', 'POST'],
+        ['cafes', `${at}/suspend`, 'POST'], ['cafes', '/cafes', 'POST'], ['announcements', '/announcements', 'POST'], ['support', `${at}/people/nobody/sign-out`, 'POST'],
+    ];
+    const never: [string, string][] = [[`${at}/delete`, 'POST'], [`${at}/export`, 'GET'], [`${at}/people/nobody/email`, 'PUT'], ['/settings', 'PUT'], ['/admins', 'POST'], [`/admins/${admin.id}/access`, 'PUT'], [`/admins/${admin.id}`, 'DELETE']];
+    const status = async (path: string, method: string) => (await call(`/platform${path}`, token, method, method === 'GET' ? undefined : { dueDate: 'x' })).status;
+    for (const permission of ['support', 'billing', 'plans', 'cafes', 'announcements']) {
+        await prisma.user.update({ where: { id: admin.id }, data: { platformRole: 'SUPPORT', platformPermissions: [permission] } });
+        for (const [needed, path, method] of needs) assert.equal((await status(path, method)) === 403, needed !== permission, `${permission}: ${path}`);
+    }
+    for (const [path, method] of never) assert.equal(await status(path, method), 403, path);
+
+    const read = async (path: string) => (await (await call(`/platform${path}`, token)).json()) as Record<string, any>;
+    await prisma.user.update({ where: { id: admin.id }, data: { platformPermissions: [] } });
+    assert.equal((await read(at)).payments, null);
+    assert.equal((await read('/insights')).months[0].income, null);
+    await prisma.user.update({ where: { id: admin.id }, data: { platformPermissions: ['billing'] } });
+    assert.ok(Array.isArray((await read(at)).payments));
+    await prisma.user.update({ where: { id: admin.id }, data: { platformRole: 'OWNER', platformPermissions: [] } });
 });
 
 test('an announcement reaches the chosen cafes until it ends', async () => {

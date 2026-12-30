@@ -2,17 +2,14 @@
 
 import { FormEvent, ReactNode, useState } from 'react';
 import LoadState from '@/components/operations/LoadState';
-import { DataTable, PageHeader, Panel, RowButton } from '@/components/operations/ui';
-import { Field, FormDialog, useFullAccess } from '@/components/platform/ui';
-import Badge from '@/components/ui/Badge';
+import { PageHeader, Panel } from '@/components/operations/ui';
+import { Field, useFullAccess } from '@/components/platform/ui';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import { errorMessage } from '@/lib/api/operations-service';
-import { Admin, PlatformSettings, platformService } from '@/lib/api/platform-service';
+import { PlatformSettings, platformService } from '@/lib/api/platform-service';
 import { useLoad } from '@/lib/hooks/use-load';
-import { useAuthStore } from '@/lib/store/auth-store';
 import { toast } from '@/lib/store/toast-store';
-import { formatTimeAgo } from '@/lib/utils/format';
 
 const DAYS = [
     { key: 'trialDays', label: 'Free trial for new cafes (days)', hint: '0 = new cafes have no due date until you set one.', max: 365 },
@@ -59,54 +56,13 @@ function Rules({ saved, fullAccess }: { saved: PlatformSettings; fullAccess: boo
     );
 }
 
-function Admins({ fullAccess }: { fullAccess: boolean }) {
-    const me = useAuthStore((state) => state.user?.id);
-    const { data, failed, reload } = useLoad(() => platformService.admins(), []);
-    const [removing, setRemoving] = useState<Admin | null>(null);
-    const [changing, setChanging] = useState<Admin | null>(null);
-    if (!data) return <LoadState failed={failed} onRetry={() => void reload()} />;
-    const next = changing?.role === 'OWNER' ? 'SUPPORT' : 'OWNER';
-
-    return (
-        <Panel title="Super admins" note="For safety, new ones are added only on the server, with: pnpm super-admin">
-            <DataTable
-                rows={data}
-                empty=""
-                columns={[
-                    { label: 'Name', render: (row) => <>{row.name}{row.id === me && ' (you)'}<span className="block text-[13px] font-normal text-[#5b6472]">{row.email}</span></> },
-                    { label: 'Access', render: (row) => <Badge variant={row.role === 'OWNER' ? 'info' : 'default'}>{row.role === 'OWNER' ? 'Full' : 'Support'}</Badge> },
-                    { label: 'Two-step sign-in', render: (row) => <Badge variant={row.twoFactor ? 'success' : 'warning'}>{row.twoFactor ? 'On' : 'Off'}</Badge> },
-                    { label: 'Last signed in', render: (row) => (row.lastSignIn ? formatTimeAgo(row.lastSignIn) : 'Never') },
-                ]}
-                actions={fullAccess ? (row) => row.id !== me && (
-                    <>
-                        <RowButton onClick={() => setChanging(row)}>{row.role === 'OWNER' ? 'Limit to support' : 'Give full access'}</RowButton>
-                        <RowButton danger onClick={() => setRemoving(row)}>Remove</RowButton>
-                    </>
-                ) : undefined}
-            />
-            {changing && (
-                <FormDialog title={next === 'OWNER' ? `Give ${changing.name} full access?` : `Limit ${changing.name} to support?`} action={next === 'OWNER' ? 'Give full access' : 'Limit to support'} onClose={() => setChanging(null)} onSave={async () => { await platformService.setAdminRole(changing.id, next); toast.success('Access changed'); setChanging(null); await reload(); }}>
-                    <p>{next === 'OWNER' ? 'They can change money, plans and access, and suspend or delete cafes.' : 'They can still look at cafes, send password links and sign people out, but not change money, plans or access, or suspend and delete cafes.'}</p>
-                </FormDialog>
-            )}
-            {removing && (
-                <FormDialog title={`Remove ${removing.name}?`} action="Remove" danger cancel="Keep them" onClose={() => setRemoving(null)} onSave={async () => { await platformService.removeAdmin(removing.id); toast.success(`${removing.name} was removed`); setRemoving(null); await reload(); }}>
-                    <p>They cannot sign in any more, and lose access to every cafe at once. What they did stays in the activity log.</p>
-                </FormDialog>
-            )}
-        </Panel>
-    );
-}
-
 export default function PlatformSettingsPage() {
     const fullAccess = useFullAccess();
     const { data, failed, reload } = useLoad(() => platformService.settings(), []);
     return (
         <div className="space-y-4">
-            <PageHeader title="Settings" description="Rules for every cafe, and who may manage them." />
+            <PageHeader title="Settings" description="Rules for every cafe and for the platform team." />
             {!data ? <LoadState failed={failed} onRetry={() => void reload()} /> : <Rules saved={data} fullAccess={fullAccess} />}
-            <Admins fullAccess={fullAccess} />
         </div>
     );
 }

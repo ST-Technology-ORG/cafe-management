@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { AuthService } from './auth.service';
-import { requestPasswordReset, resetPassword } from './password-reset';
+import { requestPasswordReset, resetPassword, WeakPassword } from './password-reset';
 import { mailer } from '../../utils/mailer';
 import { body, validationResult } from 'express-validator';
 import { recordActivity } from '../../utils/activity';
@@ -161,6 +161,7 @@ export class AuthController {
             void recordActivity({ tenantId: user.tenantId, userId: user.id, area: 'signin', summary: 'Reset their password by email' });
             res.json({ message: 'Your password has been changed.' });
         } catch (error) {
+            if (error instanceof WeakPassword) return res.status(400).json({ error: error.message });
             const { status, error: message } = getAuthErrorResponse(error, 'Could not change the password');
             res.status(status).json({ error: message });
         }

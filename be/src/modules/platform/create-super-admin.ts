@@ -1,15 +1,15 @@
 import bcrypt from 'bcryptjs';
 import prisma from '../../config/database';
+import { PLATFORM_PASSWORD } from '../auth/password-reset';
 import { inTransaction } from './platform.common';
 
 const PLATFORM_SLUG = 'platform-admins';
-const MIN_PASSWORD = 10;
 
 /** What is wrong with a password, or null. bcrypt only reads the first 72 bytes. */
 export const passwordProblem = (password: string) =>
-    password.length < MIN_PASSWORD || Buffer.byteLength(password) > 72 ? `The password must be ${MIN_PASSWORD} to 72 characters` : null;
+    password.length < PLATFORM_PASSWORD || Buffer.byteLength(password) > 72 ? `The password must be ${PLATFORM_PASSWORD} to 72 characters` : null;
 
-/** Only the command-line script calls this. No route may, because the account can reach every cafe. */
+/** For the command-line script, which makes the first super admin. Later ones are invited by a super admin (team.ts). */
 export const createSuperAdmin = async (input: { email: string; name: string; password: string; support?: boolean }) => {
     const email = input.email.trim().toLowerCase();
     const name = input.name.trim();
@@ -31,7 +31,7 @@ export const createSuperAdmin = async (input: { email: string; name: string; pas
         });
         if (!tenant.isPlatform) throw new Error(`A cafe already uses the slug "${PLATFORM_SLUG}"`);
         const user = await tx.user.create({
-            data: { email, name, password, role: 'SUPER_ADMIN', platformRole, tenantId: tenant.id },
+            data: { email, name, password, role: 'SUPER_ADMIN', platformRole, platformPermissions: input.support ? ['support'] : [], tenantId: tenant.id },
             select: { id: true, email: true, name: true },
         });
         await tx.platformActivity.create({

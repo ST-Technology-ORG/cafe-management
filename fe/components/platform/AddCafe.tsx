@@ -2,11 +2,10 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import Button from '@/components/ui/Button';
-import Modal from '@/components/ui/Modal';
 import { platformService } from '@/lib/api/platform-service';
 import { useLoad } from '@/lib/hooks/use-load';
-import { Choice, copy, dayFromNow, Field, FormDialog } from './ui';
+import SetupLink from './SetupLink';
+import { Choice, dayFromNow, Field, FormDialog } from './ui';
 
 export default function AddCafe({ onClose }: { onClose: () => void }) {
     const { data: plans } = useLoad(async () => (await platformService.plans()).filter((plan) => plan.isActive), []);
@@ -17,15 +16,9 @@ export default function AddCafe({ onClose }: { onClose: () => void }) {
 
     if (made) {
         return (
-            <Modal isOpen onClose={onClose} title={`${form.cafeName} is ready`} size="md" theme="light">
-                <p className="text-sm">{made.emailed ? `We emailed ${form.email} a link to choose a password.` : `No email was sent. Send this link to ${form.email} yourself.`} It works once, for 3 days. Anyone with the link can open the account, so send it only to the owner.</p>
-                <p className="my-4 break-all rounded-lg bg-[#f5f7f9] p-3 font-mono text-[13px]">{made.setupLink}</p>
-                <div className="flex flex-wrap items-center justify-end gap-3">
-                    <Link href={`/platform/cafes/${made.id}`} className="mr-auto text-sm font-semibold text-brand-600">Open the cafe</Link>
-                    <Button size="sm" variant="outline" onClick={() => void copy(made.setupLink)}>Copy link</Button>
-                    <Button size="sm" onClick={onClose}>Done</Button>
-                </div>
-            </Modal>
+            <SetupLink title={`${form.cafeName} is ready`} email={form.email} setupLink={made.setupLink} emailed={made.emailed} onClose={onClose}>
+                <Link href={`/platform/cafes/${made.id}`} className="mr-auto text-sm font-semibold text-brand-600">Open the cafe</Link>
+            </SetupLink>
         );
     }
     return (

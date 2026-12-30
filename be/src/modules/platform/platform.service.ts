@@ -120,12 +120,13 @@ export const reactivateCafe = async (admin: PlatformAdmin, id: string) => {
     forgetSuspension(id);
 };
 
-export const listPlatformActivity = async (query: Record<string, unknown>) => {
+/** `money` = false leaves out what cafes paid. */
+export const listPlatformActivity = async (query: Record<string, unknown>, money = true) => {
     const page = pageOf(query.page);
     const tenantId = textOf(query.cafeId);
     // One more than a page tells whether there are older ones.
     const rows = await prisma.platformActivity.findMany({
-        where: tenantId ? { tenantId } : {},
+        where: { ...(tenantId && { tenantId }), ...(!money && { action: { not: 'payment' } }) },
         select: { id: true, action: true, summary: true, userName: true, tenantId: true, tenantName: true, createdAt: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * ACTIVITY_PER_PAGE,

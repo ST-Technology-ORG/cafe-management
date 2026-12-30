@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import LoadState from '@/components/operations/LoadState';
 import { DataTable, PageHeader, RowButton } from '@/components/operations/ui';
-import { Choice, control, Field, FormDialog, useFullAccess } from '@/components/platform/ui';
+import { Choice, control, Field, FormDialog, usePlatformCan } from '@/components/platform/ui';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { errorMessage } from '@/lib/api/operations-service';
@@ -58,7 +58,7 @@ function AnnouncementForm({ onClose, onSaved }: { onClose: () => void; onSaved: 
 const stateOf = (row: Announcement) => (row.endsAt && new Date(row.endsAt) <= new Date() ? 'Over' : new Date(row.startsAt) > new Date() ? 'Planned' : 'Showing');
 
 export default function PlatformAnnouncementsPage() {
-    const fullAccess = useFullAccess();
+    const canChange = usePlatformCan('announcements');
     const { data, failed, reload } = useLoad(() => platformService.announcements(), []);
     const [adding, setAdding] = useState(false);
     const end = async (id: string) => {
@@ -74,7 +74,7 @@ export default function PlatformAnnouncementsPage() {
     return (
         <>
             <PageHeader title="Announcements" description="A message above the pages of every cafe, or only some. It appears within 5 minutes.">
-                {fullAccess && <Button size="sm" onClick={() => setAdding(true)}>New announcement</Button>}
+                {canChange && <Button size="sm" onClick={() => setAdding(true)}>New announcement</Button>}
             </PageHeader>
             {!data ? <LoadState failed={failed} onRetry={() => void reload()} /> : (
                 <div className="panel">
@@ -87,7 +87,7 @@ export default function PlatformAnnouncementsPage() {
                             { label: 'Who sees it', render: (row) => (row.everyone ? 'Every cafe' : row.cafes.join(', ')) },
                             { label: 'When', render: (row) => <>{formatDate(row.startsAt, 'd MMM, h:mm a')} to {row.endsAt ? formatDate(row.endsAt, 'd MMM, h:mm a') : 'you end it'}</> },
                         ]}
-                        actions={fullAccess ? (row) => stateOf(row) !== 'Over' && <RowButton danger onClick={() => void end(row.id)}>End now</RowButton> : undefined}
+                        actions={canChange ? (row) => stateOf(row) !== 'Over' && <RowButton danger onClick={() => void end(row.id)}>End now</RowButton> : undefined}
                     />
                 </div>
             )}

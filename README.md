@@ -47,7 +47,7 @@ node dist/scripts/create-super-admin.js   # inside the deployed backend containe
 ```
 It uses the database in `DATABASE_URL`. The account signs in on the normal page and lands on `/platform`: income and cafes at risk, plans and payments, suspending, helping owners sign in, looking at a cafe read-only, announcements, and downloading or deleting a cafe.
 
-- Add `--support` to make an account that can look and help, but not change money or access.
+- This makes the first super admin. After that, super admins add people themselves in **Team**: other super admins, or staff with only the rights they tick.
 - Lost the phone and the recovery codes? `pnpm super-admin:reset-2fa name@example.com` (`node dist/scripts/reset-two-factor.js` in the container).
 - Payment reminders and automatic suspension are checked every hour in production only. `BILLING_JOB=on` or `off` overrides that. Reminders need the SMTP settings.
 

@@ -80,7 +80,8 @@ export interface CafeDetail extends Cafe {
     branches: { id: string; name: string; location: string }[];
     people: { id: string; name: string; email: string; role: string }[];
     subscriptions: { id: string; status: string; startedAt: string; cancelledAt: string | null; plan: { name: string } }[];
-    payments: RecordedPayment[];
+    /** null for staff who may not see money. */
+    payments: RecordedPayment[] | null;
     /** 'YYYY-MM-DD': where the time bought by the next payment begins. */
     nextPeriodStart: string;
 }
@@ -108,8 +109,9 @@ interface Brief {
     owner: string | null;
 }
 export interface Insights {
-    months: { month: string; cafes: number; income: number }[];
-    monthlyValue: number;
+    months: { month: string; cafes: number; income: number | null }[];
+    /** null, like every income, for staff who may not see money. */
+    monthlyValue: number | null;
     paying: number;
     trials: number;
     totalCafes: number;
@@ -142,11 +144,20 @@ export interface PlatformSettings {
     requireTwoFactor: boolean;
     supportContact: string | null;
 }
-export interface Admin {
+export type PlatformPermission = 'support' | 'billing' | 'plans' | 'cafes' | 'announcements';
+export interface Access {
+    role: 'OWNER' | 'SUPPORT';
+    permissions: PlatformPermission[];
+}
+/** Asked again before giving someone access to every cafe. */
+export interface Proof {
+    password: string;
+    code: string;
+}
+export interface Admin extends Access {
     id: string;
     name: string;
     email: string;
-    role: 'OWNER' | 'SUPPORT';
     twoFactor: boolean;
     createdAt: string;
     lastSignIn: string | null;
@@ -212,7 +223,8 @@ export const platformService = {
     settings: () => get<PlatformSettings>('/platform/settings'),
     saveSettings: (body: object) => put<PlatformSettings>('/platform/settings', body),
     admins: () => get<Admin[]>('/platform/admins'),
-    setAdminRole: (id: string, role: Admin['role']) => put<Admin[]>(`/platform/admins/${id}/role`, { role }),
+    inviteAdmin: (body: { name: string; email: string } & Access & Proof) => post<{ setupLink: string; emailed: boolean }>('/platform/admins', body),
+    setAdminAccess: (id: string, body: Access & Partial<Proof>) => put<Admin[]>(`/platform/admins/${id}/access`, body),
     removeAdmin: (id: string) => remove<Admin[]>(`/platform/admins/${id}`),
 
     security: () => get<Security>('/platform/security'),

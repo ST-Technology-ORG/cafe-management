@@ -4,7 +4,8 @@ import { authenticate, AuthRequest } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
 import { logged } from '../../utils/activity';
 import { listPlans, paymentsOf } from './billing';
-import { billingOf, CAFES, getSettings, PlatformError } from './platform.common';
+import { billingOf, CAFES, getSettings, platformCan, PlatformError } from './platform.common';
+import { findPlatformAdmin } from './platform.routes';
 import { cafeSelect, showCafe } from './platform.service';
 
 /** What a cafe sees of the platform: announcements, and its own plan. Always for the cafe in the token. */
@@ -64,7 +65,17 @@ export const requestPlan = async (tenantId: string, planId: unknown) => {
 };
 
 router.get('/notices', handle((tenantId, req) => noticesFor(tenantId, req.user!.role === 'ADMIN' || req.user!.role === 'SUPER_ADMIN')));
-router.get('/billing', ownerOnly, handle((tenantId) => billingFor(tenantId)));
+router.get(
+    '/billing',
+    ownerOnly,
+    handle(async (tenantId, req) => {
+        const billing = await billingFor(tenantId);
+        if (!req.user!.viewSession) return billing;
+        // Someone from the platform team is looking: what cafes paid is only for those who handle the money.
+        const viewer = await findPlatformAdmin(req.user!.id);
+        return viewer && platformCan(viewer, 'billing') ? billing : { ...billing, payments: [] };
+    })
+);
 router.post(
     '/billing/plan-request',
     ownerOnly,

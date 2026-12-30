@@ -7,7 +7,7 @@ import LoadState from '@/components/operations/LoadState';
 import { DataTable, PageHeader, Panel, RowButton, StatCards } from '@/components/operations/ui';
 import ActivityList from '@/components/platform/ActivityList';
 import { DeleteDialog, DueDateDialog, EmailDialog, PaymentDialog, PlanDialog, ReactivateDialog, SuspendDialog, VoidDialog } from '@/components/platform/CafeDialogs';
-import { BillingBadge, dueText, METHODS, UsageList, useFullAccess } from '@/components/platform/ui';
+import { BillingBadge, dueText, METHODS, UsageList, useFullAccess, usePlatformCan } from '@/components/platform/ui';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { errorMessage } from '@/lib/api/operations-service';
@@ -25,6 +25,10 @@ export default function PlatformCafePage() {
     const { id } = useParams<{ id: string }>();
     const router = useRouter();
     const fullAccess = useFullAccess();
+    const canSupport = usePlatformCan('support');
+    const canBill = usePlatformCan('billing');
+    const canPlan = usePlatformCan('plans');
+    const canSuspend = usePlatformCan('cafes');
     const startView = useAuthStore((state) => state.startView);
     const { data, failed, reload } = useLoad(() => Promise.all([platformService.cafe(id), platformService.plans()]), [id]);
     const [dialog, setDialog] = useState<Dialog>(null);
@@ -72,7 +76,7 @@ export default function PlatformCafePage() {
             link.click();
             URL.revokeObjectURL(url);
         });
-    const latestPayment = cafe.payments.find((payment) => !payment.voidedAt);
+    const latestPayment = cafe.payments?.find((payment) => !payment.voidedAt);
     const requested = plans.find((plan) => plan.id === cafe.requestedPlanId);
     const props = { cafe, save, onClose: close };
 
@@ -80,15 +84,11 @@ export default function PlatformCafePage() {
         <>
             <Link href="/platform/cafes" className="mb-3 inline-block text-sm font-semibold text-brand-600">Back to cafes</Link>
             <PageHeader title={cafe.name} description={`${cafe.owner ? `${cafe.owner.name}, ${cafe.owner.email}. ` : ''}Joined ${formatDate(cafe.createdAt, 'd MMM yyyy')}.`}>
-                <Button size="sm" variant="outline" isLoading={busy === 'view'} onClick={() => void view()}>View as cafe</Button>
-                {fullAccess && (
-                    <>
-                        {cafe.plan && <Button size="sm" onClick={() => setDialog('pay')}>Record payment</Button>}
-                        {cafe.suspendedAt
-                            ? <Button size="sm" variant="outline" onClick={() => setDialog('reactivate')}>Reactivate</Button>
-                            : <Button size="sm" variant="danger" onClick={() => setDialog('suspend')}>Suspend</Button>}
-                    </>
-                )}
+                {canSupport && <Button size="sm" variant="outline" isLoading={busy === 'view'} onClick={() => void view()}>View as cafe</Button>}
+                {canBill && cafe.plan && <Button size="sm" onClick={() => setDialog('pay')}>Record payment</Button>}
+                {canSuspend && (cafe.suspendedAt
+                    ? <Button size="sm" variant="outline" onClick={() => setDialog('reactivate')}>Reactivate</Button>
+                    : <Button size="sm" variant="danger" onClick={() => setDialog('suspend')}>Suspend</Button>)}
             </PageHeader>
 
             {cafe.suspendedAt && (
@@ -99,7 +99,7 @@ export default function PlatformCafePage() {
             {requested && (
                 <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-[#dce9ff] p-3 text-sm text-[#1c4a99]">
                     <p className="min-w-0 flex-1">The owner asked to move to <b>{requested.name}</b>.</p>
-                    {fullAccess && (
+                    {canPlan && (
                         <>
                             <Button size="sm" onClick={() => setDialog('plan')}>Change plan</Button>
                             <Button size="sm" variant="outline" isLoading={busy === 'decline'} onClick={() => void run('decline', () => platformService.dismissPlanRequest(cafe.id), 'Request declined')}>Decline</Button>
@@ -117,12 +117,12 @@ export default function PlatformCafePage() {
             />
 
             <div className="grid gap-4 lg:grid-cols-2">
-                <Panel title={`Plan: ${cafe.plan?.name ?? 'none'}`} note={cafe.plan ? undefined : 'Without a plan, nothing is limited.'} action={fullAccess && <RowButton onClick={() => setDialog('plan')}>Change plan</RowButton>}>
+                <Panel title={`Plan: ${cafe.plan?.name ?? 'none'}`} note={cafe.plan ? undefined : 'Without a plan, nothing is limited.'} action={canPlan && <RowButton onClick={() => setDialog('plan')}>Change plan</RowButton>}>
                     <div className="flex items-center justify-between gap-3 border-b border-[#e5e8ec] px-4 py-3 text-sm">
                         <span>Next payment due <BillingBadge billing={cafe.billing} /></span>
                         <span className="text-right font-semibold">
                             {dueText(cafe.billing)}
-                            {fullAccess && cafe.plan && <RowButton onClick={() => setDialog('due')}>Change</RowButton>}
+                            {canBill && cafe.plan && <RowButton onClick={() => setDialog('due')}>Change</RowButton>}
                         </span>
                     </div>
                     <UsageList usage={cafe.usage} plan={cafe.plan} />
@@ -144,7 +144,7 @@ export default function PlatformCafePage() {
             </div>
 
             <div className="mt-4 space-y-4">
-                <Panel title="Payments">
+                {cafe.payments && <Panel title="Payments">
                     <DataTable
                         rows={cafe.payments}
                         empty="No payments recorded yet."
@@ -154,21 +154,21 @@ export default function PlatformCafePage() {
                             { label: 'How', render: (row) => <>{METHODS[row.method] ?? row.method}{row.reference && `, ${row.reference}`}<span className="block text-[13px] text-[#5b6472]">{row.recordedBy}{row.note && `: ${row.note}`}</span></> },
                             { label: 'Amount', numeric: true, render: (row) => (row.voidedAt ? <><s>{formatRs(row.amount)}</s><span className="block whitespace-normal text-[13px] text-[#b42336]">Voided: {row.voidReason}</span></> : formatRs(row.amount)) },
                         ]}
-                        actions={fullAccess ? (row) => row.id === latestPayment?.id && <RowButton danger onClick={() => setDialog({ void: row })}>Void</RowButton> : undefined}
+                        actions={canBill ? (row) => row.id === latestPayment?.id && <RowButton danger onClick={() => setDialog({ void: row })}>Void</RowButton> : undefined}
                     />
-                </Panel>
+                </Panel>}
                 <Panel title="People" note="Signing out takes up to 15 minutes to reach every device.">
                     <DataTable
                         rows={cafe.people}
                         empty="Nobody has an account."
                         columns={[{ label: 'Name', render: (row) => row.name }, { label: 'Email', render: (row) => row.email }, { label: 'Role', render: (row) => <Badge>{ROLES[row.role] ?? row.role}</Badge> }]}
-                        actions={(row) => (
+                        actions={canSupport || fullAccess ? (row) => (
                             <>
                                 <RowButton disabled={busy !== ''} onClick={() => void run(row.id, () => platformService.sendReset(cafe.id, row.id), `Password link sent to ${row.email}`)}>Send password link</RowButton>
                                 {fullAccess && <RowButton onClick={() => setDialog({ email: row })}>Correct email</RowButton>}
                                 <RowButton disabled={busy !== ''} onClick={() => void run(row.id, () => platformService.signOut(cafe.id, row.id), `${row.name} is signed out everywhere`)}>Sign out</RowButton>
                             </>
-                        )}
+                        ) : undefined}
                     />
                 </Panel>
                 <Panel title="Branches">
