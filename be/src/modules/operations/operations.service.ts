@@ -161,6 +161,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
             endsAt: { type: 'date', label: 'Ends' },
             isActive: { type: 'boolean', label: 'Active' },
         },
+        include: { _count: { select: { orders: true } } },
         orderBy: { createdAt: 'desc' },
     },
 };

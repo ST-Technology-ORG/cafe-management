@@ -1,7 +1,7 @@
 'use client';
 import { logger } from '@/lib/utils/logger';
 
-import { useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,6 +9,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { authService } from '@/lib/api/auth-service';
 import { useAuthStore } from '@/lib/store/auth-store';
+import { AuthResponse } from '@/lib/types';
 import { loginSchema, LoginFormData } from '@/lib/utils/validation';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -18,6 +19,9 @@ export default function LoginPage() {
     const setAuth = useAuthStore((state) => state.setAuth);
     const [error, setError] = useState<string>('');
     const [isLoading, setIsLoading] = useState(false);
+    // Set once the password was right for someone with two-step sign-in.
+    const [challenge, setChallenge] = useState('');
+    const [code, setCode] = useState('');
 
     const {
         register,
@@ -34,34 +38,59 @@ export default function LoginPage() {
             setError('');
 
             const response = await authService.login(data);
-            logger.debug('✅ [Login] Login API response:', {
-                userId: response.user.id,
-                email: response.user.email,
-                role: response.user.role,
-                hasAccessToken: !!response.accessToken,
-                hasRefreshToken: !!response.refreshToken
-            });
-
-            setAuth(response.user, response.accessToken, response.refreshToken);
-            logger.debug('💾 [Login] Auth state updated via setAuth');
-
-            // Redirect based on role
-            if (response.user.role === 'ADMIN' || response.user.role === 'SUPER_ADMIN') {
-                logger.debug('🔀 [Login] Redirecting to /admin');
-                router.push('/admin');
-            } else if (response.user.role === 'MANAGER' || response.user.role === 'EMPLOYEE') {
-                logger.debug('🔀 [Login] Redirecting to /staff/orders');
-                router.push('/staff/orders');
-            } else {
-                logger.debug('🔀 [Login] Redirecting to /');
-                router.push('/');
+            if ('twoFactorRequired' in response) {
+                setChallenge(response.challenge);
+                return;
             }
+            enter(response);
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : 'Login failed. Please try again.';
-            // logger.error('❌ [Login] Login failed:', err);
-            setError(message);
+            setError(err instanceof Error ? err.message : 'Login failed. Please try again.');
         } finally {
             setIsLoading(false);
+        }
+    };
+
+    const onCode = async (event: FormEvent) => {
+        event.preventDefault();
+        try {
+            setIsLoading(true);
+            setError('');
+            enter(await authService.loginWithCode(challenge, code));
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : 'Login failed. Please try again.';
+            setError(message);
+            setCode('');
+            // The step after the password lasts 5 minutes.
+            if (message === 'Please sign in again') setChallenge('');
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const enter = (response: AuthResponse) => {
+        logger.debug('✅ [Login] Login API response:', {
+            userId: response.user.id,
+            email: response.user.email,
+            role: response.user.role,
+            hasAccessToken: !!response.accessToken,
+            hasRefreshToken: !!response.refreshToken
+        });
+
+        setAuth(response.user, response.accessToken, response.refreshToken);
+        logger.debug('💾 [Login] Auth state updated via setAuth');
+
+        // Redirect based on role
+        if (response.user.platformAdmin) {
+            router.push('/platform');
+        } else if (response.user.role === 'ADMIN' || response.user.role === 'SUPER_ADMIN') {
+            logger.debug('🔀 [Login] Redirecting to /admin');
+            router.push('/admin');
+        } else if (response.user.role === 'MANAGER' || response.user.role === 'EMPLOYEE') {
+            logger.debug('🔀 [Login] Redirecting to /staff/orders');
+            router.push('/staff/orders');
+        } else {
+            logger.debug('🔀 [Login] Redirecting to /');
+            router.push('/');
         }
     };
 
@@ -82,7 +111,17 @@ export default function LoginPage() {
                         </div>
                     )}
 
-                    {/* Login form */}
+                    {challenge ? (
+                        <form onSubmit={onCode} className="space-y-5">
+                            <div>
+                                <label htmlFor="code" className="mb-1 block text-sm font-medium">Code from your authenticator app</label>
+                                <input id="code" value={code} onChange={(event) => setCode(event.target.value)} autoFocus required autoComplete="one-time-code" maxLength={20} className="w-full rounded-lg border px-4 py-3 text-lg tracking-widest" />
+                                <p className="mt-1 text-sm text-[#5b6472]">Lost your phone? Type one of your recovery codes.</p>
+                            </div>
+                            <Button type="submit" fullWidth isLoading={isLoading}>Continue</Button>
+                            <button type="button" onClick={() => { setChallenge(''); setCode(''); setError(''); }} className="w-full text-center text-sm font-semibold text-brand-600">Back</button>
+                        </form>
+                    ) : (
                     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
                         <Input
                             label="Email"
@@ -116,6 +155,7 @@ export default function LoginPage() {
                             Sign in
                         </Button>
                     </form>
+                    )}
                     <p className="mt-6 border-t border-[#e5e8ec] pt-5 text-center text-sm text-[#5b6472]">
                         New cafe? <Link href="/register" className="font-semibold text-brand-600">Create an account</Link>
                     </p>

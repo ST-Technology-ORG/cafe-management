@@ -8,6 +8,7 @@ import prisma from '../../config/database';
 import { changesBetween, logged, rupees } from '../../utils/activity';
 import { AuthRequest } from '../../middleware/auth';
 import { requirePermission } from '../../utils/permissions';
+import { requireOpenCafe } from '../../utils/suspension';
 
 const router: Router = Router();
 
@@ -108,6 +109,6 @@ router.delete(
 
 // Public route for customers to view menu
 // Moved to bottom to avoid shadowing /items route
-router.get('/:branchId', MenuController.getMenuForBranch);
+router.get('/:branchId', requireOpenCafe((req) => req.params.branchId), MenuController.getMenuForBranch);
 
 export default router;

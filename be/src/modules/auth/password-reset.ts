@@ -9,26 +9,28 @@ const MAX_LINKS_PER_HOUR = 5;
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** Emails a one-time link, or quietly does nothing if there is no such active user or they just got one. */
-export const requestPasswordReset = async (email: string) => {
+/** A one-time link to choose a password. Whoever has it can take the account, so it only goes to its owner or a platform admin. */
+export const createResetLink = async (userId: string, minutes: number) => {
+    const token = randomBytes(32).toString('base64url');
+    await prisma.passwordReset.create({ data: { userId, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + minutes * MINUTE) } });
+    // After the #, so the token never reaches a server log on the way to the page.
+    return `${process.env.FRONTEND_URL || 'http://localhost:4000'}/reset-password#token=${token}`;
+};
+
+/** Emails a one-time link. Returns false, having done nothing, if there is no such active user or they just got one. */
+export const requestPasswordReset = async (email: string): Promise<boolean> => {
     const user = await prisma.user.findUnique({
         where: { email: email.trim().toLowerCase() },
         select: { id: true, name: true, email: true, isActive: true },
     });
-    if (!user?.isActive) return;
+    if (!user?.isActive) return false;
 
     const now = Date.now();
     await prisma.passwordReset.deleteMany({ where: { userId: user.id, createdAt: { lt: new Date(now - 60 * MINUTE) } } });
     const recent = await prisma.passwordReset.findMany({ where: { userId: user.id }, select: { createdAt: true } });
-    if (recent.length >= MAX_LINKS_PER_HOUR || recent.some(({ createdAt }) => now - createdAt.getTime() < MINUTE)) return;
+    if (recent.length >= MAX_LINKS_PER_HOUR || recent.some(({ createdAt }) => now - createdAt.getTime() < MINUTE)) return false;
 
-    const token = randomBytes(32).toString('base64url');
-    const { id } = await prisma.passwordReset.create({
-        data: { userId: user.id, tokenHash: hashToken(token), expiresAt: new Date(now + LINK_MINUTES * MINUTE) },
-    });
-
-    // After the #, so the token never reaches a server log on the way to the page.
-    const url = `${process.env.FRONTEND_URL || 'http://localhost:4000'}/reset-password#token=${token}`;
+    const url = await createResetLink(user.id, LINK_MINUTES);
     try {
         await mailer.send({
             to: user.email,
@@ -44,9 +46,10 @@ export const requestPasswordReset = async (email: string) => {
         });
     } catch (error) {
         // So that trying again is not held back by a link that never arrived.
-        await prisma.passwordReset.deleteMany({ where: { id } });
+        await prisma.passwordReset.deleteMany({ where: { tokenHash: hashToken(url.split('#token=')[1]) } });
         throw error;
     }
+    return true;
 };
 
 /** Changes the password and ends every session. Returns null if the link is unknown, used or too old. */

@@ -79,6 +79,14 @@ apiClient.interceptors.response.use(
             return Promise.reject(error);
         }
 
+        // A view of a cafe has no refresh token: when it ends, the platform admin gets their own session back.
+        if (error.response?.status === 401 && !isAuthHandshakeRequest && typeof window !== 'undefined' && localStorage.getItem('platform_session')) {
+            const { useAuthStore } = await import('../store/auth-store');
+            useAuthStore.getState().stopView();
+            window.location.href = '/platform/cafes';
+            return Promise.reject(error);
+        }
+
         const hadAuthHeader = Boolean(originalRequest?.headers?.Authorization);
 
         if (error.response?.status === 401 && !isAuthHandshakeRequest) {

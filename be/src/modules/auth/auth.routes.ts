@@ -43,6 +43,7 @@ const resetLimiter = rateLimit({
 });
 
 router.post('/login', authLimiter, AuthController.loginValidation, AuthController.login);
+router.post('/login/code', authLimiter, AuthController.loginWithCode);
 router.post(
     '/register',
     registerLimiter,

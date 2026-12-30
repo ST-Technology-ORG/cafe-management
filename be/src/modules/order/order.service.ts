@@ -1,7 +1,8 @@
-import { OrderType, PaymentMethod } from '@prisma/client';
+import { OrderType, PaymentMethod, Prisma } from '@prisma/client';
 import { salePrice } from '../menu/menu.service';
 import prisma from '../../config/database';
 import { BillOrder, LoyaltyService } from '../loyalty/loyalty.service';
+import { priceOffer } from './offers';
 import { TokenManager } from '../../utils/token';
 import { deductOrderStock } from '../../utils/stock';
 import { syncBooksSoon } from '../accounting/posting';
@@ -420,26 +421,40 @@ export class OrderService {
         };
     }
 
+    /** What each order of a bill costs, with the coupon if there is a code, else with the staff discount. */
+    static async priceBill(
+        orders: Awaited<ReturnType<typeof OrderService.ordersForBill>>,
+        discount: { discountPercentage?: number; offerCode?: unknown },
+        tx?: Prisma.TransactionClient
+    ) {
+        if (!discount.offerCode) return { orders: orders.map((order) => this.billOrder(order, discount.discountPercentage)), offer: null, shares: orders.map(() => 0) };
+        const [{ tenantId, branchId }] = orders;
+        return priceOffer(discount.offerCode, { tenantId, branchId, orders: orders.map((order) => this.billOrder(order, 0)) }, tx);
+    }
+
     /**
-     * Undoes a payment that gave or used stamps. The whole bill goes back to unpaid, because its
-     * reward and its stamp belong to all of its orders together.
+     * Undoes a payment with stamps or a coupon. The whole bill goes back to unpaid, because its reward,
+     * its stamp and its coupon belong to all of its orders together.
      */
-    private static async undoStampedBill(eventId: string, tenantId: string) {
+    private static async undoWholeBill(bill: Prisma.OrderWhereInput, eventId: string | null, tenantId: string) {
         await prisma.$transaction(
             async (tx) => {
-                await LoyaltyService.undoBill(tx, tenantId, eventId);
-                const orders = await tx.order.findMany({ where: { tenantId, loyaltyEventId: eventId, paidAt: { not: null } } });
+                if (eventId) await LoyaltyService.undoBill(tx, tenantId, eventId);
+                const orders = await tx.order.findMany({ where: { ...bill, tenantId, paidAt: bill.paidAt ?? { not: null } } });
                 for (const order of orders) {
-                    const reward = Number(order.rewardAmount);
+                    const extra = Number(order.rewardAmount) + Number(order.offerAmount);
                     const { count } = await tx.order.updateMany({
-                        where: { id: order.id, loyaltyEventId: eventId, paidAt: { not: null } },
+                        where: { id: order.id, paidAt: order.paidAt, loyaltyEventId: order.loyaltyEventId, offerCode: order.offerCode },
                         data: {
                             paidAt: null,
                             paidBy: null,
                             loyaltyEventId: null,
                             rewardAmount: 0,
-                            discountAmount: roundCurrency(Number(order.discountAmount) - reward),
-                            totalAmount: roundCurrency(Number(order.totalAmount) + reward),
+                            offerId: null,
+                            offerCode: null,
+                            offerAmount: 0,
+                            discountAmount: roundCurrency(Number(order.discountAmount) - extra),
+                            totalAmount: roundCurrency(Number(order.totalAmount) + extra),
                         },
                     });
                     if (count === 0) throw new Error('This payment was just undone by someone else');
@@ -452,14 +467,15 @@ export class OrderService {
     /** Takes one payment, with one discount, for several orders. Either all of them are paid or none. */
     static async payBill(
         ids: unknown,
-        payment: { method: PaymentMethod; userId: string; discountPercentage?: number; loyalty?: { phone: unknown; name?: unknown; useReward?: boolean } },
+        payment: { method: PaymentMethod; userId: string; discountPercentage?: number; offerCode?: unknown; loyalty?: { phone: unknown; name?: unknown; useReward?: boolean } },
         scope: { tenantId: string; branchIds?: string[] }
     ) {
         const orders = await this.ordersForBill(ids, scope);
         const paidAt = new Date();
-        const amounts = orders.map((order) => this.billOrder(order, payment.discountPercentage));
         await prisma.$transaction(
             async (tx) => {
+                // Read inside the payment, so a coupon that was just switched off or changed is not used.
+                const { orders: amounts, offer, shares } = await this.priceBill(orders, payment, tx);
                 const stamps = payment.loyalty ? await LoyaltyService.settleBill(tx, scope.tenantId, payment.loyalty, amounts, payment.userId) : null;
                 for (const [index, order] of orders.entries()) {
                     const { discountPercentage } = amounts[index]!;
@@ -475,6 +491,9 @@ export class OrderService {
                             discountAmount: roundCurrency(amounts[index]!.discountAmount + reward),
                             totalAmount: roundCurrency(amounts[index]!.totalAmount - reward),
                             rewardAmount: reward,
+                            offerId: offer?.id ?? null,
+                            offerCode: offer?.code ?? null,
+                            offerAmount: shares[index]!,
                             loyaltyEventId: stamps?.eventId ?? null,
                             ...(stamps?.phone && !order.customerPhone && { customerPhone: stamps.phone }),
                             ...(stamps?.name && !order.customerName && { customerName: stamps.name }),
@@ -497,9 +516,11 @@ export class OrderService {
     ) {
         const where = { id, tenantId: scope.tenantId, ...(scope.branchIds && { branchId: { in: scope.branchIds } }) };
         if (!payment) {
-            const stamped = await prisma.order.findFirst({ where: { ...where, paidAt: { not: null }, loyaltyEventId: { not: null } }, select: { loyaltyEventId: true } });
-            if (stamped?.loyaltyEventId) {
-                await this.undoStampedBill(stamped.loyaltyEventId, scope.tenantId);
+            const paid = await prisma.order.findFirst({ where: { ...where, paidAt: { not: null } }, select: { branchId: true, paidAt: true, loyaltyEventId: true, offerCode: true } });
+            if (paid?.loyaltyEventId || paid?.offerCode) {
+                // Orders of one bill share the stamps, or else the coupon and the moment they were paid.
+                const { branchId, paidAt, loyaltyEventId, offerCode } = paid;
+                await this.undoWholeBill(loyaltyEventId ? { loyaltyEventId } : { branchId, paidAt, offerCode }, loyaltyEventId, scope.tenantId);
                 syncBooksSoon(scope.tenantId);
                 return prisma.order.findFirstOrThrow({ where, include: { orderItems: { include: { menuItem: true } }, branch: true, table: true } });
             }

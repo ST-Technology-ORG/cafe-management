@@ -2,6 +2,10 @@ import prisma from '../../config/database';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { permissionChanges, permissionsOf } from '../../utils/permissions';
+import { SUSPENDED } from '../../utils/suspension';
+import { makeChallenge, readChallenge, TwoFactorNeeded, useCode } from '../../utils/two-factor';
+import { getSettings } from '../platform/platform.common';
+import { provisionCafe } from '../platform/provision';
 
 // JWT secrets must be configured explicitly. A hard-coded fallback would mean
 // every deployment signs tokens with a publicly known key, allowing forgery.
@@ -34,6 +38,7 @@ export class AuthService {
                 tenantId: true,
                 branches: true,
                 tenant: true,
+                twoFactorAt: true,
             },
         });
 
@@ -47,6 +52,33 @@ export class AuthService {
             throw new Error('Invalid credentials');
         }
 
+        // Only said to someone who knows the password.
+        if (user.tenant.suspendedAt) {
+            throw new Error(SUSPENDED);
+        }
+
+        if (user.twoFactorAt) {
+            throw new TwoFactorNeeded(makeChallenge(user.id));
+        }
+
+        return this.startSession(user.id);
+    }
+
+    /** The second step: the code from the app, or a recovery code. */
+    static async loginWithCode(challenge: unknown, code: unknown) {
+        const userId = readChallenge(challenge);
+        if (!userId) throw new Error('Please sign in again');
+        if (!(await useCode(userId, code))) throw new Error('That code is not right, or was already used');
+        return this.startSession(userId);
+    }
+
+    /** Tokens for someone who has already proved who they are. */
+    static async startSession(userId: string) {
+        const user = await prisma.user.findUniqueOrThrow({
+            where: { id: userId },
+            select: { id: true, email: true, role: true, tenantId: true, branches: true, isActive: true },
+        });
+        if (!user.isActive) throw new Error('Invalid credentials');
         const tokens = await this.generateTokens(user);
         await this.updateRefreshToken(user.id, tokens.refreshToken);
 
@@ -81,68 +113,11 @@ export class AuthService {
 
         const hashedPassword = await bcrypt.hash(data.password, 10);
 
-        // Always auto-provision a fresh tenant with the starter plan.
-        const starterPlan = await prisma.plan.upsert({
-            where: { slug: 'starter' },
-            update: {},
-            create: {
-                slug: 'starter',
-                name: 'Starter',
-                branchesLimit: 1,
-                seatsLimit: 5,
-                menuItemsLimit: 50,
-            },
-        });
-
-        const slugBase =
-            normalizedEmail.split('@')[0]?.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'tenant';
-        const tenant = await prisma.tenant.create({
-            data: {
-                name: data.cafeName?.trim() || `${data.name}'s Cafe`,
-                slug: `${slugBase}-${Math.random().toString(36).slice(2, 6)}`,
-                planId: starterPlan.id,
-            },
-        });
-
-        await prisma.subscription.create({
-            data: {
-                tenantId: tenant.id,
-                planId: starterPlan.id,
-                status: 'ACTIVE',
-                startedAt: new Date(),
-            },
-        });
-
-        const resolvedTenantId = tenant.id;
-
-        const user = await prisma.user.create({
-            data: {
-                name: data.name,
-                email: normalizedEmail,
-                // The signer always becomes the ADMIN owner of their own new tenant.
-                role: 'ADMIN',
-                tenantId: resolvedTenantId,
-                password: hashedPassword,
-            },
-            select: {
-                id: true,
-                email: true,
-                name: true,
-                imageUrl: true,
-                role: true,
-                createdAt: true,
-                updatedAt: true,
-                tenantId: true,
-                branches: true,
-                tenant: true,
-            },
-        });
-
-        const tokens = await this.generateTokens(user);
-        await this.updateRefreshToken(user.id, tokens.refreshToken);
-
-        // The email decides the cafe and its branches, so nobody picks them when signing in.
-        return { ...tokens, user: await this.getMe(user.id) };
+        const { user } = await prisma.$transaction(
+            (tx) => provisionCafe(tx, { cafeName: data.cafeName?.trim() || `${data.name}'s Cafe`, ownerName: data.name, email: normalizedEmail, password: hashedPassword }),
+            { maxWait: 20_000, timeout: 20_000 }
+        );
+        return this.startSession(user.id);
     }
 
     static async refreshToken(refreshToken: string) {
@@ -161,11 +136,12 @@ export class AuthService {
                     tenantId: true,
                     branches: true,
                     passwordChangedAt: true,
+                    tenant: { select: { suspendedAt: true } },
                 }
             });
 
             // Someone removed from the staff list must not stay signed in.
-            if (!user || !user.isActive || !user.refreshToken) {
+            if (!user || !user.isActive || !user.refreshToken || user.tenant.suspendedAt) {
                 throw new Error('Access Denied');
             }
 
@@ -221,6 +197,19 @@ export class AuthService {
         return { accessToken, refreshToken };
     }
 
+    /** A platform admin looking at a cafe sees what its owner would see. */
+    static async getViewer(userId: string, tenantId: string) {
+        const [admin, tenant, branches] = await Promise.all([
+            prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, createdAt: true, updatedAt: true } }),
+            prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { name: true } }),
+            prisma.branch.findMany({ where: { tenantId, isActive: true } }),
+        ]);
+        return {
+            ...admin, id: userId, email: '', imageUrl: null, role: 'ADMIN', branchIds: branches.map((branch) => branch.id), branches, tenantId,
+            cafeName: tenant.name, platformAdmin: false, viewing: true, permissions: permissionsOf('ADMIN', []),
+        };
+    }
+
     static async getMe(userId: string) {
         const user = await prisma.user.findUnique({
             where: { id: userId },
@@ -236,6 +225,8 @@ export class AuthService {
                 tenantId: true,
                 branches: true,
                 tenant: true,
+                platformRole: true,
+                twoFactorAt: true,
             },
         });
 
@@ -261,6 +252,8 @@ export class AuthService {
             branches: branches,
             tenantId: user.tenantId,
             cafeName: user.tenant.name,
+            platformAdmin: user.role === 'SUPER_ADMIN' && user.tenant.isPlatform,
+            ...(user.tenant.isPlatform && { platformRole: user.platformRole === 'OWNER' ? 'OWNER' : 'SUPPORT', twoFactor: Boolean(user.twoFactorAt), mustSetUpTwoFactor: !user.twoFactorAt && (await getSettings()).requireTwoFactor }),
             permissions: permissionsOf(user.role, await permissionChanges(user.tenantId)),
             createdAt: user.createdAt,
             updatedAt: user.updatedAt,

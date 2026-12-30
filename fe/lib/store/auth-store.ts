@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { Branch, User, UserRole } from '../types';
 import { logger } from '../utils/logger';
 import { authService } from '../api/auth-service';
+import { platformService } from '../api/platform-service';
 
 interface AuthState {
     user: User | null;
@@ -21,6 +22,9 @@ interface AuthState {
     setHasHydrated: (state: boolean) => void;
     setSelectedBranchId: (id: string | null) => void;
     refreshUser: () => Promise<void>;
+    /** Swaps a platform admin's session for a read-only one of a cafe, and back. */
+    startView: (token: string, viewSession: string) => Promise<void>;
+    stopView: () => void;
 
     // Computed values
     isAdmin: () => boolean;
@@ -89,6 +93,15 @@ const syncStoredTokens = (accessToken?: string | null, refreshToken?: string | n
     }
 };
 
+/** Where the platform admin's own session waits while they look at a cafe. */
+const PLATFORM_SESSION = 'platform_session';
+interface PlatformSession {
+    user: User;
+    accessToken: string;
+    refreshToken: string;
+    viewSession: string;
+}
+
 export const useAuthStore = create<AuthState>()(
     persist(
         (set, get) => ({
@@ -145,6 +158,7 @@ export const useAuthStore = create<AuthState>()(
                     localStorage.removeItem('access_token');
                     localStorage.removeItem('refresh_token');
                     localStorage.removeItem('auth_token');
+                    localStorage.removeItem(PLATFORM_SESSION);
                     logger.debug('🗑️ [AuthStore] Tokens removed from localStorage');
                 }
 
@@ -187,6 +201,34 @@ export const useAuthStore = create<AuthState>()(
                 }
 
                 set({ selectedBranchId: resolveSelectedBranchId(user, id) });
+            },
+
+            startView: async (token, viewSession) => {
+                const { user } = get();
+                // The API client renews tokens in localStorage only, so those are the current ones.
+                const accessToken = localStorage.getItem('access_token');
+                const refreshToken = localStorage.getItem('refresh_token');
+                if (!user || !accessToken || !refreshToken) throw new Error('Please sign in again');
+                localStorage.setItem(PLATFORM_SESSION, JSON.stringify({ user, accessToken, refreshToken, viewSession } satisfies PlatformSession));
+                localStorage.setItem('access_token', token);
+                localStorage.removeItem('refresh_token');
+                try {
+                    const viewer = normalizeUser(await authService.getMe());
+                    set({ user: viewer, accessToken: token, refreshToken: null, isAuthenticated: true, selectedBranchId: resolveSelectedBranchId(viewer) });
+                } catch (error) {
+                    get().stopView();
+                    throw error;
+                }
+            },
+
+            stopView: () => {
+                const saved = localStorage.getItem(PLATFORM_SESSION);
+                if (!saved) return;
+                const session = JSON.parse(saved) as PlatformSession;
+                localStorage.removeItem(PLATFORM_SESSION);
+                get().setAuth(session.user, session.accessToken, session.refreshToken);
+                // It also ends by itself after 30 minutes.
+                platformService.endView(session.viewSession).catch(() => undefined);
             },
 
             refreshUser: async () => {
