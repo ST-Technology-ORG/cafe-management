@@ -4,7 +4,7 @@ import prisma from '../../config/database';
 import { authenticate, AuthRequest } from '../../middleware/auth';
 import { requireRole } from '../../middleware/rbac';
 import { logged } from '../../utils/activity';
-import { requireFeature } from '../../utils/features';
+import { hasFeature, requireFeature } from '../../utils/features';
 import { requirePermission } from '../../utils/permissions';
 import { today } from '../accounting/accounting.common';
 import { ai, aiUsage, askManager, getAiSettings, InsightError, morningSummary, saveAiSettings } from './ai';
@@ -43,27 +43,28 @@ const between = (value: unknown, min: number, max: number, usual: number) => {
     return number;
 };
 
-router.get('/profit', requireFeature('profit'), requirePermission('reports'), inBranch((scope, req) => dishProfit(scope, between(req.query.target, 10, 90, 65))));
-router.get('/buying', requireFeature('profit'), requirePermission('stock'), inBranch((scope, req) => buyingList(scope, between(req.query.days, 1, 7, 1))));
+router.get('/profit', requireFeature('profit.dishes'), requirePermission('reports'), inBranch((scope, req) => dishProfit(scope, between(req.query.target, 10, 90, 65))));
+router.get('/buying', requireFeature('profit.buying'), requirePermission('stock'), inBranch((scope, req) => buyingList(scope, between(req.query.days, 1, 7, 1))));
 router.get('/alerts', requireFeature('alerts'), ownerOnly, inBranch((scope, req) => findAlerts(scope, between(req.query.days, 1, 30, 7))));
 
 router.get(
     '/assistant',
-    requireFeature('ai'),
+    requireFeature('ai.ask', 'ai.summary'),
     ownerOnly,
     handle(async (tenantId) => {
+        const hasSummary = await hasFeature(tenantId, 'ai.summary');
         const [usage, settings, summary] = await Promise.all([aiUsage(tenantId), getAiSettings(tenantId), prisma.aiSummary.findUnique({ where: { tenantId_day: { tenantId, day: today() } } })]);
-        return { isOn: ai.isOn(), usage, settings, summary: summary?.text ?? null };
+        return { isOn: ai.isOn(), usage, settings, summary: (hasSummary && summary?.text) || null };
     })
 );
-router.post('/ask', requireFeature('ai'), ownerOnly, inBranch(({ tenantId, branchId }, req) => askManager(tenantId, branchId, req.body), 'body'));
-router.post('/summary', requireFeature('ai'), ownerOnly, handle(async (tenantId) => ({ summary: (await morningSummary(tenantId)).text })));
-router.put('/settings', requireFeature('ai'), ownerOnly, logged('settings', ({ body }) => `Turned the morning summary ${body.morningSummary ? 'on' : 'off'}`), handle((tenantId, req) => saveAiSettings(tenantId, req.body || {})));
+router.post('/ask', requireFeature('ai.ask'), ownerOnly, inBranch(({ tenantId, branchId }, req) => askManager(tenantId, branchId, req.body), 'body'));
+router.post('/summary', requireFeature('ai.summary'), ownerOnly, handle(async (tenantId) => ({ summary: (await morningSummary(tenantId)).text })));
+router.put('/settings', requireFeature('ai.summary'), ownerOnly, logged('settings', ({ body }) => `Turned the morning summary ${body.morningSummary ? 'on' : 'off'}`), handle((tenantId, req) => saveAiSettings(tenantId, req.body || {})));
 
 const photos = multer({ storage: multer.memoryStorage(), limits: { fileSize: 6 * 1024 * 1024, files: 4 } }).array('photos', 4);
 const takePhotos = (req: AuthRequest, res: Response, next: NextFunction) =>
     photos(req, res, (error: unknown) => (error ? res.status(400).json({ error: 'Choose up to 4 photos of at most 6 MB each' }) : next()));
-router.post('/menu-photo', requireFeature('ai'), requirePermission('menu'), takePhotos, inBranch((scope, req) => readMenuPhotos(scope, ((req as AuthRequest & { files?: Express.Multer.File[] }).files ?? []).map((file) => file.buffer)), 'body'));
-router.post('/menu-photo/save', requireFeature('ai'), requirePermission('menu'), logged('menu', (_req, answer) => `Added ${answer.added} dishes from a menu photo`), inBranch((scope, req) => saveMenuDishes(scope, req.body.dishes), 'body'));
+router.post('/menu-photo', requireFeature('ai.menuPhoto'), requirePermission('menu'), takePhotos, inBranch((scope, req) => readMenuPhotos(scope, ((req as AuthRequest & { files?: Express.Multer.File[] }).files ?? []).map((file) => file.buffer)), 'body'));
+router.post('/menu-photo/save', requireFeature('ai.menuPhoto'), requirePermission('menu'), logged('menu', (_req, answer) => `Added ${answer.added} dishes from a menu photo`), inBranch((scope, req) => saveMenuDishes(scope, req.body.dishes), 'body'));
 
 export default router;

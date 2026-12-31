@@ -26,7 +26,7 @@ const MENU_PAGE_SIZE = 16;
 
 export default function MenuPage() {
     const { selectedBranchId, user } = useAuthStore();
-    const hasAi = inPlan(user, 'ai');
+    const hasAi = inPlan(user, 'ai.menuPhoto');
     const currentBranchId = selectedBranchId || '';
     const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
     const [branches, setBranches] = useState<Branch[]>([]);

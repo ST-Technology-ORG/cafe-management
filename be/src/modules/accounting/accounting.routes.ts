@@ -15,6 +15,13 @@ const router: Router = Router();
 router.use(authenticate);
 router.use(requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'));
 router.use(requireFeature('accounting'), requirePermission('accounting'));
+// The overview, counting and recording money, and the settings come with accounting. They also read the accounts and what
+// suppliers are owed, so those two stay open; the pages below are parts that a plan can leave out.
+router.use('/expense-categories', requireFeature('accounting.expenses'));
+router.use('/receivables', requireFeature('accounting.owed'));
+router.use('/journal', requireFeature('accounting.journal'));
+router.use('/reports', requireFeature('accounting.reports'));
+const accountsPage = requireFeature('accounting.accounts');
 /** Things that shape the whole cafe's books are for the owner; managers work within their branches. */
 const ownerOnly = requireRole('ADMIN', 'SUPER_ADMIN');
 
@@ -62,9 +69,9 @@ router.put('/settings', ownerOnly, logged('accounting', () => 'Changed the accou
 router.put('/lock', ownerOnly, logged('accounting', () => 'Closed or reopened the books'), handle((scope, req) => AccountingService.lock(scope, req.body || {})));
 
 router.get('/accounts', report((scope) => ReportsService.accounts(scope)));
-router.post('/accounts', ownerOnly, logged('accounting', ({ body }) => `Added the account ${body.name ?? ''}`.trim()), handle((scope, req) => AccountingService.createAccount(scope, req.body || {}), 201));
-router.put('/accounts/:id', ownerOnly, logged('accounting', ({ body }) => `Changed the account ${body.name ?? ''}`.trim()), handle((scope, req) => AccountingService.updateAccount(scope, param(req, 'id'), req.body || {})));
-router.get('/accounts/:id/ledger', report((scope, req) => ReportsService.ledger(scope, param(req, 'id'), ...period(req))));
+router.post('/accounts', accountsPage, ownerOnly, logged('accounting', ({ body }) => `Added the account ${body.name ?? ''}`.trim()), handle((scope, req) => AccountingService.createAccount(scope, req.body || {}), 201));
+router.put('/accounts/:id', accountsPage, ownerOnly, logged('accounting', ({ body }) => `Changed the account ${body.name ?? ''}`.trim()), handle((scope, req) => AccountingService.updateAccount(scope, param(req, 'id'), req.body || {})));
+router.get('/accounts/:id/ledger', accountsPage, report((scope, req) => ReportsService.ledger(scope, param(req, 'id'), ...period(req))));
 router.get('/expense-categories', handle((scope) => AccountingService.expenseCategories(scope)));
 
 router.get('/opening-balances', ownerOnly, handle((scope, req) => AccountingService.openingBalances(scope, req.query.branchId)));

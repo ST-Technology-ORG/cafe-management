@@ -6,6 +6,7 @@ import { CountMoney, RecordMoney } from '@/components/accounting/MoneyForms';
 import { Amount, BranchToggle, Notice } from '@/components/accounting/ui';
 import LoadState from '@/components/operations/LoadState';
 import { DataTable, PageHeader, StatCards } from '@/components/operations/ui';
+import PlanLink from '@/components/shell/PlanLink';
 import Button from '@/components/ui/Button';
 import { accountingService, Overview } from '@/lib/api/accounting-service';
 import { useLoad } from '@/lib/hooks/use-load';
@@ -89,12 +90,19 @@ export default function AccountingOverviewPage() {
                         <section className="panel min-w-0">
                             <header className="flex items-center justify-between border-b border-[#e5e8ec] px-4 py-3">
                                 <h2 className="text-[15px] font-semibold">Where the money is</h2>
-                                <Link href="/admin/accounting/accounts" className="text-[13px] font-semibold text-brand-600">All accounts</Link>
+                                <PlanLink feature="accounting.accounts" href="/admin/accounting/accounts" className="text-[13px] font-semibold text-brand-600">All accounts</PlanLink>
                             </header>
                             <ul>
                                 {data.overview.money.map((row) => (
                                     <li key={row.id} className="border-b border-[#e5e8ec] last:border-0">
-                                        <Link href={`/admin/accounting/accounts/${row.id}`} className="flex min-h-11 items-center justify-between gap-3 px-4 text-sm hover:bg-[#fafbfc]"><span>{row.name}</span><Amount value={row.amount} /></Link>
+                                        <PlanLink
+                                            feature="accounting.accounts"
+                                            href={`/admin/accounting/accounts/${row.id}`}
+                                            className="flex min-h-11 items-center justify-between gap-3 px-4 text-sm hover:bg-[#fafbfc]"
+                                            otherwise={<p className="flex min-h-11 items-center justify-between gap-3 px-4 text-sm"><span>{row.name}</span><Amount value={row.amount} /></p>}
+                                        >
+                                            <span>{row.name}</span><Amount value={row.amount} />
+                                        </PlanLink>
                                     </li>
                                 ))}
                             </ul>

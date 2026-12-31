@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { format } from 'date-fns';
 import { BarList } from '@/components/operations/charts';
 import { DataTable, Panel, StatCards } from '@/components/operations/ui';
+import PlanLink from '@/components/shell/PlanLink';
 import { Dashboard } from '@/lib/api/report-service';
 import { formatRs } from '@/lib/utils/currency';
 
@@ -35,7 +36,7 @@ export default function InventoryTab({ data }: { data: Dashboard }) {
                 </div>
                 <BarList title="Stock value by category" share empty="No stock items yet." rows={inventory.byCategory.map((row) => ({ id: row.category, name: row.category, note: `${row.items} ${row.items === 1 ? 'item' : 'items'}`, value: row.value }))} />
                 <div className="min-w-0 lg:col-span-3">
-                    <Panel title="Latest purchases" action={<Link href="/admin/purchases" className={link}>All purchases</Link>}>
+                    <Panel title="Latest purchases" action={<PlanLink feature="inventory.purchases" href="/admin/purchases" className={link}>All purchases</PlanLink>}>
                         <DataTable
                             empty="No stock was received in this period."
                             rows={inventory.purchases}

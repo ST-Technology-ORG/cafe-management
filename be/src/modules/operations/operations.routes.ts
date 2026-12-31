@@ -13,14 +13,14 @@ const param = (req: AuthRequest, key: string) => String(req.params[key]);
 router.use(authenticate);
 router.use(requireRole('ADMIN', 'MANAGER', 'SUPER_ADMIN'));
 
-// Reading is wider than changing: recipes need the stock items, and money owed needs the suppliers.
+// Reading is wider than changing: recipes need the stock items, and purchases and paying a supplier need the suppliers.
 const NEEDS: Record<string, { change: Permission[]; read?: Permission[]; feature: Feature; readFeatures?: Feature[]; area: ActivityArea; name: string }> = {
-    suppliers: { change: ['stock'], read: ['stock', 'accounting'], feature: 'inventory', readFeatures: ['inventory', 'accounting'], area: 'stock', name: 'the supplier' },
+    suppliers: { change: ['stock'], read: ['stock', 'accounting'], feature: 'inventory.suppliers', readFeatures: ['inventory', 'accounting'], area: 'stock', name: 'the supplier' },
     inventory: { change: ['stock'], read: ['stock', 'menu'], feature: 'inventory', area: 'stock', name: 'the stock item' },
-    purchases: { change: ['stock'], feature: 'inventory', area: 'stock', name: 'a purchase of' },
-    recipes: { change: ['menu'], feature: 'inventory', area: 'menu', name: 'the recipe for' },
+    purchases: { change: ['stock'], feature: 'inventory.purchases', area: 'stock', name: 'a purchase of' },
+    recipes: { change: ['menu'], feature: 'inventory.recipes', area: 'menu', name: 'the recipe for' },
     offers: { change: ['menu'], feature: 'offers', area: 'menu', name: 'the offer' },
-    expenses: { change: ['accounting'], feature: 'accounting', area: 'accounting', name: 'the expense' },
+    expenses: { change: ['accounting'], feature: 'accounting.expenses', area: 'accounting', name: 'the expense' },
 };
 // Bookings are open to every manager, and unknown names are answered by the service.
 const allowed = (kind: 'change' | 'read') => (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -75,11 +75,11 @@ const handle =
 const branchQuery = (req: AuthRequest) =>
     typeof req.query.branchId === 'string' && req.query.branchId !== 'all' ? req.query.branchId : undefined;
 
-router.get('/customers', requireFeature('reports'), requirePermission('reports', 'loyalty'), handle((scope, req) => OperationsService.customers(scope, branchQuery(req))));
+router.get('/customers', requireFeature('reports.customers'), requirePermission('reports', 'loyalty'), handle((scope, req) => OperationsService.customers(scope, branchQuery(req))));
 router.get('/low-stock', requireFeature('inventory'), requirePermission('stock'), handle((scope, req) => OperationsService.lowStock(scope, branchQuery(req))));
 router.put(
     '/purchases/:id/status',
-    requireFeature('inventory'),
+    requireFeature('inventory.purchases'),
     requirePermission('stock'),
     logged('stock', ({ body }, purchase) => `${body.status === 'RECEIVED' ? 'Received' : 'Cancelled'} a purchase of ${rowName(purchase)}`),
     handle((scope, req) => OperationsService.setPurchaseStatus(scope, param(req, 'id'), req.body?.status))

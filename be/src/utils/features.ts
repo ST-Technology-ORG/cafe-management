@@ -3,7 +3,10 @@ import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
 import type { AuthRequest } from '../middleware/auth';
 
-/** What a plan can include or leave out. Taking orders, the menu, tables, payments, staff and printing are in every plan. */
+/**
+ * What a plan can include or leave out. Taking orders, the menu, tables, payments, staff and printing are in every plan.
+ * 'accounting.journal' is a part of 'accounting': it can be left out by itself, and is out whenever accounting is.
+ */
 export const FEATURES = {
     qrOrdering: 'QR ordering',
     voice: 'The voice assistant',
@@ -11,19 +14,56 @@ export const FEATURES = {
     offers: 'Offers and coupons',
     loyalty: 'Stamp cards',
     inventory: 'Stock and recipes',
+    'inventory.purchases': 'Purchases',
+    'inventory.suppliers': 'Suppliers',
+    'inventory.recipes': 'Recipes',
     accounting: 'Accounting',
+    'accounting.expenses': 'Expenses',
+    'accounting.owed': 'Money owed',
+    'accounting.journal': 'The journal',
+    'accounting.accounts': 'The accounts list',
+    'accounting.reports': 'Financial reports',
     reports: 'Sales reports and customers',
+    'reports.sales': 'Sales reports',
+    'reports.customers': 'The customer list',
     profit: 'Profit per dish and the buying list',
+    'profit.dishes': 'Profit per dish',
+    'profit.buying': 'The buying list',
     alerts: 'Theft and mistake alerts',
     ai: 'The AI manager',
+    'ai.ask': 'Questions to the AI',
+    'ai.summary': 'The morning summary',
+    'ai.menuPhoto': 'The menu from a photo',
     roles: 'User roles',
     activityLog: 'The activity log',
 } as const;
 export type Feature = keyof typeof FEATURES;
 export const FEATURE_KEYS = Object.keys(FEATURES) as Feature[];
 
+const moduleOf = (key: Feature) => key.split('.')[0] as Feature;
+const partsOf = (key: Feature) => FEATURE_KEYS.filter((part) => part.startsWith(`${key}.`));
+/** These are nothing but their parts, so without any part they are out. Stock and accounting have pages of their own. */
+const ONLY_PARTS: Feature[] = ['reports', 'profit', 'ai'];
+
 /** Plans store what they leave out, so a feature made later is in every plan until someone unticks it. */
-export const includedIn = (withoutFeatures: string[]) => FEATURE_KEYS.filter((key) => !withoutFeatures.includes(key));
+export const includedIn = (withoutFeatures: string[]) => {
+    const isIn = (key: Feature) => !withoutFeatures.includes(key) && !withoutFeatures.includes(moduleOf(key));
+    return FEATURE_KEYS.filter((key) => isIn(key) && (!ONLY_PARTS.includes(key) || partsOf(key).some(isIn)));
+};
+/** The other way round: what to store for a plan with these features. A part without its module does not count. */
+export const leftOutOf = (features: unknown[]) => {
+    const included = includedIn(FEATURE_KEYS.filter((key) => !features.includes(key)));
+    return FEATURE_KEYS.filter((key) => !included.includes(key));
+};
+/** Names some features, with a module standing for its parts. `after` is what the plan has now. */
+export const describeFeatures = (keys: Feature[], after: Feature[]) =>
+    keys
+        .filter((key) => key === moduleOf(key) || !keys.includes(moduleOf(key)))
+        .map((key) => {
+            const missing = after.includes(key) ? partsOf(key).filter((part) => !after.includes(part)) : [];
+            return FEATURES[key] + (missing.length ? ` (without ${missing.map((part) => FEATURES[part]).join(', ')})` : '');
+        })
+        .join(' and ');
 
 // Checked on many requests, so the answer is kept for a moment. Changing a plan clears it.
 const KEEP_MS = 15_000;

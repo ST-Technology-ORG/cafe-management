@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
+import PlanLink from '@/components/shell/PlanLink';
 import LoadState from '@/components/operations/LoadState';
 import { DataTable, PageHeader, Panel, StatCards } from '@/components/operations/ui';
 import Badge from '@/components/ui/Badge';
@@ -62,7 +62,7 @@ export default function BuyingPage() {
                             ]}
                         />
                     </div>
-                    <p className="text-[13px] text-[#5b6472]">It adds 15% to what you should need, and keeps your reorder level in stock. When you have bought something, add it in <Link href="/admin/purchases" className="font-semibold text-brand-600">Purchases</Link>.</p>
+                    <p className="text-[13px] text-[#5b6472]">It adds 15% to what you should need, and keeps your reorder level in stock. When you have bought something, add it in <PlanLink feature="inventory.purchases" href="/admin/purchases" className="font-semibold text-brand-600" otherwise="Stock Items">Purchases</PlanLink>.</p>
                     {data.expected.length > 0 && (
                         <Panel title="What you will probably sell">
                             <p className="p-4 text-sm">{data.expected.filter((dish) => Math.round(dish.plates) > 0).slice(0, 25).map((dish) => `${dish.name} ${Math.round(dish.plates)}`).join(', ') || 'Less than one of each dish.'}</p>

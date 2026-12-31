@@ -11,6 +11,7 @@ import { errorMessage } from '@/lib/api/operations-service';
 import { useLoad } from '@/lib/hooks/use-load';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { toast } from '@/lib/store/toast-store';
+import { inPlan } from '@/lib/utils/features';
 
 const STARTERS = ['Why were sales different this week?', 'What should I buy for tomorrow?', 'Which dishes should I change the price of?', 'यो हप्ता बिक्री कस्तो रह्यो?'];
 
@@ -51,6 +52,8 @@ function Morning({ summary, settings, viewing, onChange }: { summary: string | n
 export default function AssistantPage() {
     const branchId = useAuthStore((state) => state.selectedBranchId);
     const viewing = useAuthStore((state) => Boolean(state.user?.viewing));
+    const canAsk = useAuthStore((state) => inPlan(state.user, 'ai.ask'));
+    const hasSummary = useAuthStore((state) => inPlan(state.user, 'ai.summary'));
     const { data, failed, reload } = useLoad(() => insightsService.assistant(), []);
     const [turns, setTurns] = useState<(Answer & { question: string })[]>([]);
     const [asking, setAsking] = useState('');
@@ -81,9 +84,9 @@ export default function AssistantPage() {
 
     return (
         <>
-            <PageHeader title="AI manager" description="Ask about your cafe in Nepali or English. It answers from your own numbers." />
-            <div className="grid items-start gap-4 lg:grid-cols-[2fr_1fr]">
-                <section className="panel flex flex-col text-sm">
+            <PageHeader title="AI manager" description={canAsk ? 'Ask about your cafe in Nepali or English. It answers from your own numbers.' : 'A short summary of your cafe every morning, from your own numbers.'} />
+            <div className={`grid items-start gap-4 ${canAsk && hasSummary ? 'lg:grid-cols-[2fr_1fr]' : ''}`}>
+                {canAsk && <section className="panel flex flex-col text-sm">
                     <div aria-live="polite" className="min-h-64 flex-1 space-y-4 p-4">
                         {turns.length === 0 && !asking && <p className="py-10 text-center text-[#5b6472]">{data.isOn ? 'What would you like to know?' : 'The AI is switched off on the server.'}</p>}
                         {turns.map((turn, index) => (
@@ -111,8 +114,8 @@ export default function AssistantPage() {
                         </form>
                         <p className="text-[13px] text-[#5b6472]">{limit === null ? `${used} used this month.` : `${used} of ${limit} used this month, menu photos included.`} The AI can be wrong, so check important numbers.</p>
                     </div>
-                </section>
-                <Morning summary={data.summary} settings={data.settings} viewing={viewing} onChange={reload} />
+                </section>}
+                {hasSummary && <Morning summary={data.summary} settings={data.settings} viewing={viewing} onChange={reload} />}
             </div>
         </>
     );
