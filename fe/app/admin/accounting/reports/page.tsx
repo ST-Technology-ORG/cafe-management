@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { Fragment, ReactNode, useState } from 'react';
 import { Amount, BranchToggle, Notice, PeriodPicker, startPeriod } from '@/components/accounting/ui';
 import LoadState from '@/components/operations/LoadState';
 import { PageHeader } from '@/components/operations/ui';
+import PlanLink from '@/components/shell/PlanLink';
 import Button from '@/components/ui/Button';
 import { accountingService, BalanceSheet, CashFlow, Profit, TrialBalance, VatReport } from '@/lib/api/accounting-service';
 import { useLoad } from '@/lib/hooks/use-load';
@@ -193,7 +193,7 @@ export default function FinancialReportsPage() {
                                         ) : (
                                             <tr className={cn(row.kind === 'total' && 'border-t border-[#e5e8ec] font-semibold', row.kind === 'grand' && 'border-y-2 border-[#c3c9d6] bg-[#f5f7f9] text-[15px] font-bold')}>
                                                 <td className={cn('px-4 py-1.5', !row.kind && !sheet.textColumns && 'pl-8')}>
-                                                    {row.accountId ? <Link href={`/admin/accounting/accounts/${row.accountId}`} className="hover:underline">{row.label}</Link> : row.label}
+                                                    {row.accountId ? <PlanLink feature="accounting.accounts" href={`/admin/accounting/accounts/${row.accountId}`} className="hover:underline" otherwise={row.label}>{row.label}</PlanLink> : row.label}
                                                 </td>
                                                 {row.texts?.map((text, at) => <td key={at} className="whitespace-nowrap px-4 py-1.5">{text}</td>)}
                                                 {row.values?.map((value, at) => <td key={at} className="whitespace-nowrap px-4 py-1.5 text-right">{value === null ? '' : <Amount value={value} />}</td>)}

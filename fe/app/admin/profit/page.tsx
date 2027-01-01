@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
+import PlanLink from '@/components/shell/PlanLink';
 import LoadState from '@/components/operations/LoadState';
 import { DataTable, PageHeader, Panel, StatCards } from '@/components/operations/ui';
 import Badge from '@/components/ui/Badge';
@@ -59,7 +59,7 @@ export default function ProfitPage() {
                     </div>
                     <p className="text-[13px] text-[#5b6472]">Rent, salaries and gas are not included{data.hasVat ? '. VAT is taken out of the profit' : ''}. The better price is what leaves {data.targetPercent}% as profit; look at what others charge before you use it.</p>
                     {data.withoutRecipe.length > 0 && (
-                        <Panel title="Dishes without a recipe" note="Their profit is not known. The best sellers come first." action={<Link href="/admin/recipes" className="text-sm font-semibold text-brand-600">Add recipes</Link>}>
+                        <Panel title="Dishes without a recipe" note="Their profit is not known. The best sellers come first." action={<PlanLink feature="inventory.recipes" href="/admin/recipes" className="text-sm font-semibold text-brand-600">Add recipes</PlanLink>}>
                             <p className="p-4 text-sm">{data.withoutRecipe.slice(0, 20).map((dish) => `${dish.name}${dish.sold ? ` (${dish.sold} sold)` : ''}`).join(', ')}{data.withoutRecipe.length > 20 && ` and ${data.withoutRecipe.length - 20} more`}</p>
                         </Panel>
                     )}

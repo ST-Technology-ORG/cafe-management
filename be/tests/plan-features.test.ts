@@ -18,7 +18,7 @@ import settingsRoutes from '../src/modules/settings/settings.routes';
 import { changePlan, createPlan, listPlans, updatePlan } from '../src/modules/platform/billing';
 import { PlatformAdmin } from '../src/modules/platform/platform.common';
 import voiceRoutes from '../src/modules/voice/voice.routes';
-import { Feature, FEATURE_KEYS } from '../src/utils/features';
+import { Feature, FEATURE_KEYS, includedIn } from '../src/utils/features';
 import { cleanUp, makeCafe, OrderService, prisma } from './helpers';
 
 type Cafe = Awaited<ReturnType<typeof makeCafe>>;
@@ -39,19 +39,34 @@ const call = async (path: string, method = 'GET', body?: object, tenantId = cafe
 };
 const setFeatures = (features: Feature[]) => updatePlan(admin, planId, { name: 'Test plan', features });
 
-/** One request for each thing a plan can leave out. */
+/** Requests for each thing a plan can leave out. A module's own ones stay open when only its parts are out. */
 const doors = (): Record<Feature, [string, string, object?][]> => ({
     qrOrdering: [['/orders', 'POST', { branchId: cafe.branchId }]],
     voice: [[`/voice/${cafe.branchId}/assist`, 'POST', {}]],
     reservations: [['/operations/reservations', 'GET']],
     offers: [['/operations/offers', 'GET'], ['/operations/offers', 'POST', {}]],
     loyalty: [['/loyalty/cards', 'GET']],
-    inventory: [['/operations/inventory', 'GET'], ['/operations/purchases', 'GET'], ['/operations/recipes', 'GET'], ['/operations/low-stock', 'GET'], ['/operations/suppliers', 'POST', {}], ['/operations/starter/inventory', 'POST', {}]],
-    accounting: [['/accounting/settings', 'GET'], ['/operations/expenses', 'GET']],
-    reports: [['/admin/reports/overview', 'GET'], ['/operations/customers', 'GET']],
-    profit: [['/insights/profit', 'GET'], ['/insights/buying', 'GET']],
+    inventory: [['/operations/inventory', 'GET'], ['/operations/low-stock', 'GET'], ['/operations/starter/inventory', 'POST', {}]],
+    'inventory.purchases': [['/operations/purchases', 'GET'], ['/operations/purchases', 'POST', {}], ['/operations/purchases/x/status', 'PUT', {}]],
+    'inventory.suppliers': [['/operations/suppliers', 'POST', {}]],
+    'inventory.recipes': [['/operations/recipes', 'GET'], ['/operations/recipes', 'POST', {}]],
+    accounting: [['/accounting/settings', 'GET'], ['/accounting/overview', 'GET'], ['/accounting/accounts', 'GET'], ['/accounting/payables', 'GET'], ['/accounting/counts', 'GET']],
+    'accounting.expenses': [['/operations/expenses', 'GET'], ['/accounting/expense-categories', 'GET']],
+    'accounting.owed': [['/accounting/receivables', 'GET'], ['/accounting/receivables/x/write-off', 'POST', {}]],
+    'accounting.journal': [['/accounting/journal', 'GET'], ['/accounting/journal', 'POST', {}], ['/accounting/journal/x/reverse', 'POST', {}]],
+    'accounting.accounts': [['/accounting/accounts', 'POST', {}], ['/accounting/accounts/x', 'PUT', {}], ['/accounting/accounts/x/ledger', 'GET']],
+    'accounting.reports': [['/accounting/reports/profit-loss', 'GET'], ['/accounting/reports/vat', 'GET']],
+    reports: [],
+    'reports.sales': [['/admin/reports/overview', 'GET']],
+    'reports.customers': [['/operations/customers', 'GET']],
+    profit: [],
+    'profit.dishes': [['/insights/profit', 'GET']],
+    'profit.buying': [['/insights/buying', 'GET']],
     alerts: [['/insights/alerts', 'GET']],
-    ai: [['/insights/ask', 'POST', {}], ['/insights/menu-photo', 'POST', {}], ['/insights/menu-photo/save', 'POST', {}]],
+    ai: [['/insights/assistant', 'GET']],
+    'ai.ask': [['/insights/ask', 'POST', {}]],
+    'ai.summary': [['/insights/settings', 'PUT', {}]],
+    'ai.menuPhoto': [['/insights/menu-photo', 'POST', {}], ['/insights/menu-photo/save', 'POST', {}]],
     roles: [['/settings/roles', 'GET'], ['/settings/roles', 'PUT', {}]],
     activityLog: [['/settings/activity', 'GET']],
 });
@@ -75,18 +90,21 @@ after(async () => {
 test('a plan starts with every feature, and each one closes exactly its own doors', async () => {
     assert.deepEqual((await listPlans()).find((plan) => plan.id === planId)?.features, FEATURE_KEYS);
     const all = doors();
-    const closed = async () => {
+    const closed = async (keys = FEATURE_KEYS) => {
         const answers: { feature: Feature; path: string; code?: string }[] = [];
         // Feature by feature, because the server has one database connection.
-        for (const feature of FEATURE_KEYS) answers.push(...(await Promise.all(all[feature].map(async ([path, method, body]) => ({ feature, path, code: (await call(path, method, body)).body.code as string | undefined })))));
+        for (const feature of keys) answers.push(...(await Promise.all(all[feature].map(async ([path, method, body]) => ({ feature, path, code: (await call(path, method, body)).body.code as string | undefined })))));
         return answers.filter((answer) => answer.code === 'NOT_IN_PLAN');
     };
     assert.deepEqual(await closed(), []);
     for (const feature of FEATURE_KEYS) {
         await setFeatures(FEATURE_KEYS.filter((key) => key !== feature));
-        const shut = await closed();
-        assert.equal(shut.length, all[feature].length, feature);
-        assert.ok(shut.every((answer) => answer.feature === feature), `${feature}: ${JSON.stringify(shut)}`);
+        // A part is only tried on its own module: a door that hangs on the wrong module shows when that whole module is out.
+        const [module, part] = feature.split('.');
+        const shut = await closed(part ? FEATURE_KEYS.filter((key) => key.split('.')[0] === module) : FEATURE_KEYS);
+        // A module takes its parts along.
+        const out = FEATURE_KEYS.filter((key) => key === feature || key.startsWith(`${feature}.`));
+        assert.deepEqual(shut.map((answer) => answer.path), out.flatMap((key) => all[key].map(([path]) => path)), feature);
     }
 });
 
@@ -135,4 +153,23 @@ test('features are checked and logged, and a form that does not mention them cha
     const log = await prisma.platformActivity.findMany({ where: { userId: admin.id, action: 'plan' }, orderBy: { createdAt: 'desc' }, take: 2 });
     assert.match(log[1].summary, /now without .*Stamp cards/);
     assert.doesNotMatch(log[0].summary, /now with/);
+});
+
+test('parts follow their module, and a module that is only parts goes with the last one', async () => {
+    const has = async () => (await listPlans()).find((plan) => plan.id === planId)!.features;
+    await setFeatures(['accounting', 'accounting.expenses', 'inventory.recipes', 'reports', 'ai', 'ai.menuPhoto']);
+    assert.deepEqual(await has(), ['accounting', 'accounting.expenses', 'ai', 'ai.menuPhoto']);
+    assert.equal((await call('/insights/assistant')).body.code, 'NOT_IN_PLAN');
+    assert.equal((await call('/accounting/settings')).status, 200);
+    assert.match((await call('/accounting/journal')).body.error, /^The journal: not in your plan/);
+
+    // Plans saved before there were parts have all parts of what they include, and none of the rest.
+    const old = includedIn(['accounting']);
+    assert.ok(old.includes('inventory.recipes') && old.includes('ai.ask') && !old.some((key) => key.startsWith('accounting')));
+
+    await setFeatures(['accounting']);
+    await setFeatures(['inventory', 'inventory.recipes', 'inventory.suppliers']);
+    const log = await prisma.platformActivity.findMany({ where: { userId: admin.id, action: 'plan' }, orderBy: { createdAt: 'desc' }, take: 2 });
+    assert.match(log[0].summary, /now with Stock and recipes \(without Purchases\), now without Accounting$/);
+    assert.match(log[1].summary, /now without Expenses and The AI manager$/);
 });

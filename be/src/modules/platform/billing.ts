@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { composeMail, mailer } from '../../utils/mailer';
-import { Feature, FEATURE_KEYS, FEATURES, forgetFeatures, includedIn } from '../../utils/features';
+import { describeFeatures, Feature, FEATURE_KEYS, forgetFeatures, includedIn, leftOutOf } from '../../utils/features';
 import { forgetSuspension } from '../../utils/suspension';
 import { businessDay, dateToDay, dayStart, dayToDate, parseAmount, parseDay, parseText, today, toRupees } from '../accounting/accounting.common';
 import { runMornings } from '../insights/ai';
@@ -59,7 +59,7 @@ const parsePlan = (body: Record<string, unknown>) => {
         isActive: body.isActive !== false,
         ...(body.aiMonthlyLimit !== undefined && { aiMonthlyLimit: limit('aiMonthlyLimit', 'AI uses a month') }),
         // Left as they are when the form does not say anything about features.
-        ...(Array.isArray(body.features) && { withoutFeatures: FEATURE_KEYS.filter((key) => !(body.features as unknown[]).includes(key)) }),
+        ...(Array.isArray(body.features) && { withoutFeatures: leftOutOf(body.features) }),
     };
 };
 const FIELDS = { name: 'name', monthlyPrice: 'monthly price', yearlyPrice: 'yearly price', branchesLimit: 'branches', seatsLimit: 'staff accounts', menuItemsLimit: 'menu items', aiMonthlyLimit: 'AI uses a month', isActive: 'offered' } as const;
@@ -85,11 +85,10 @@ export const updatePlan = async (admin: PlatformAdmin, id: string, body: Record<
         if (before.slug === 'starter' && !data.isActive) throw new PlatformError(409, 'New cafes start on this plan, so it cannot be retired');
         const changes = (Object.keys(FIELDS) as (keyof typeof FIELDS)[]).filter((key) => data[key] !== undefined && before[key] !== data[key]).map((key) => `${FIELDS[key]} ${shown(before[key])} to ${shown(data[key])}`);
         const after = data.withoutFeatures ? includedIn(data.withoutFeatures) : before.features;
-        const names = (keys: Feature[]) => keys.map((key) => FEATURES[key]).join(' and ');
         const added = after.filter((key) => !before.features.includes(key));
         const removed = before.features.filter((key) => !after.includes(key));
-        if (added.length) changes.push(`now with ${names(added)}`);
-        if (removed.length) changes.push(`now without ${names(removed)}`);
+        if (added.length) changes.push(`now with ${describeFeatures(added, after)}`);
+        if (removed.length) changes.push(`now without ${describeFeatures(removed, after)}`);
         if (!changes.length) return;
         await tx.plan.update({ where: { id }, data });
         await logPlatform(tx, admin, 'plan', `Changed the plan ${before.name}: ${changes.join(', ')}`);

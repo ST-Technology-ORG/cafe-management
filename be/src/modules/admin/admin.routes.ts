@@ -25,7 +25,7 @@ router.use(authenticate);
 // Reports (accessible to admins and managers/staff)
 router.get(
     '/reports/overview',
-    requireFeature('reports'),
+    requireFeature('reports.sales'),
     requirePermission('reports'),
     AdminController.getReportOverview
 );

@@ -1,7 +1,7 @@
-import Link from 'next/link';
 import { format } from 'date-fns';
 import { BarList, SalesAndSpending } from '@/components/operations/charts';
 import { DataTable, Panel, StatCards } from '@/components/operations/ui';
+import PlanLink from '@/components/shell/PlanLink';
 import { Dashboard } from '@/lib/api/report-service';
 import { cn } from '@/lib/utils/cn';
 import { formatRs } from '@/lib/utils/currency';
@@ -26,7 +26,7 @@ export default function FinanceTab({ data }: { data: Dashboard }) {
                 <div className="grid min-w-0 lg:col-span-2"><SalesAndSpending points={data.byDay} /></div>
                 <BarList title="Received by payment method" share empty="No payments in this period." rows={finance.byMethod.map((row) => ({ id: row.method, name: paymentLabel(row.method), note: orders(row.orders), value: row.amount }))} />
                 <div className="min-w-0 lg:col-span-2">
-                    <Panel title="Latest transactions" action={<Link href="/admin/accounting/reports" className="whitespace-nowrap text-sm font-medium text-brand-600">Financial reports</Link>}>
+                    <Panel title="Latest transactions" action={<PlanLink feature="accounting.reports" href="/admin/accounting/reports" className="whitespace-nowrap text-sm font-medium text-brand-600">Financial reports</PlanLink>}>
                         <DataTable
                             empty="No money moved in this period."
                             rows={finance.transactions}

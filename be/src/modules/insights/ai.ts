@@ -218,7 +218,7 @@ export const runMornings = async (now = new Date(), only: Prisma.TenantWhereInpu
     for (const { tenantId, tenant } of due) {
         try {
             const claimed = await prisma.aiSettings.updateMany({ where: { tenantId, OR: [{ lastRunDay: null }, { lastRunDay: { not: day } }] }, data: { lastRunDay: day } });
-            if (!claimed.count || !(await hasFeature(tenantId, 'ai'))) continue;
+            if (!claimed.count || !(await hasFeature(tenantId, 'ai.summary'))) continue;
             const { text } = await morningSummary(tenantId);
             const url = `${process.env.FRONTEND_URL || 'http://localhost:4000'}/admin/assistant`;
             const results = await Promise.allSettled(tenant.users.map(({ email }) => mailer.send({ to: email, subject: `Good morning from ${tenant.name}`, ...composeMail([...text.split('\n'), 'You can turn this email off on the AI manager page.'], { label: 'Ask a question', url }) })));

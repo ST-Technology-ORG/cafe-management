@@ -12,6 +12,8 @@ export interface NavChild {
     needs?: Permission;
     /** What the cafe's plan must include. */
     feature?: Feature;
+    /** The plan must include at least one of these. */
+    anyFeature?: Feature[];
 }
 
 /** A page, or a section that folds open to show its pages. */
@@ -21,6 +23,7 @@ export interface NavItem {
     roles: UserRole[];
     needs?: Permission;
     feature?: Feature;
+    anyFeature?: Feature[];
     href?: string;
     children?: NavChild[];
 }
@@ -33,7 +36,7 @@ const everyone = [...managers, EMPLOYEE];
 const items: NavItem[] = [
     { name: 'Dashboard', href: '/admin', icon: 'home', roles: admins },
     { name: 'Dashboard', href: '/staff', icon: 'home', roles: [MANAGER, EMPLOYEE] },
-    { name: 'AI Manager', href: '/admin/assistant', icon: 'spark', roles: admins, feature: 'ai' },
+    { name: 'AI Manager', href: '/admin/assistant', icon: 'spark', roles: admins, anyFeature: ['ai.ask', 'ai.summary'] },
     { name: 'POS / Order Taking', href: '/staff/orders', icon: 'pos', roles: everyone },
     { name: 'Orders', href: '/admin/orders', icon: 'orders', roles: managers },
     { name: 'Kitchen', href: '/staff/kitchen', icon: 'flame', roles: everyone },
@@ -46,7 +49,7 @@ const items: NavItem[] = [
         children: [
             { name: 'Menu Items', href: '/admin/menu' },
             { name: 'Categories', href: '/admin/category' },
-            { name: 'Recipes', href: '/admin/recipes', feature: 'inventory' },
+            { name: 'Recipes', href: '/admin/recipes', feature: 'inventory.recipes' },
             { name: 'Offers & Coupons', href: '/admin/offers', feature: 'offers' },
         ],
     },
@@ -67,8 +70,8 @@ const items: NavItem[] = [
         feature: 'inventory',
         children: [
             { name: 'Stock Items', href: '/admin/inventory' },
-            { name: 'Purchases', href: '/admin/purchases' },
-            { name: 'Suppliers', href: '/admin/suppliers' },
+            { name: 'Purchases', href: '/admin/purchases', feature: 'inventory.purchases' },
+            { name: 'Suppliers', href: '/admin/suppliers', feature: 'inventory.suppliers' },
         ],
     },
     {
@@ -79,11 +82,11 @@ const items: NavItem[] = [
         children: [
             { name: 'Overview', href: '/admin/accounting/overview', feature: 'accounting' },
             { name: 'Payments', href: '/admin/payments' },
-            { name: 'Expenses', href: '/admin/expenses', feature: 'accounting' },
-            { name: 'Money Owed', href: '/admin/accounting/owed', feature: 'accounting' },
-            { name: 'Journal', href: '/admin/accounting/journal', feature: 'accounting' },
-            { name: 'Accounts', href: '/admin/accounting/accounts', feature: 'accounting' },
-            { name: 'Financial Reports', href: '/admin/accounting/reports', feature: 'accounting' },
+            { name: 'Expenses', href: '/admin/expenses', feature: 'accounting.expenses' },
+            { name: 'Money Owed', href: '/admin/accounting/owed', feature: 'accounting.owed' },
+            { name: 'Journal', href: '/admin/accounting/journal', feature: 'accounting.journal' },
+            { name: 'Accounts', href: '/admin/accounting/accounts', feature: 'accounting.accounts' },
+            { name: 'Financial Reports', href: '/admin/accounting/reports', feature: 'accounting.reports' },
             { name: 'Accounting Settings', href: '/admin/accounting/settings', feature: 'accounting', roles: admins },
         ],
     },
@@ -92,13 +95,13 @@ const items: NavItem[] = [
         icon: 'trend',
         roles: managers,
         children: [
-            { name: 'Profit per Dish', href: '/admin/profit', needs: 'reports', feature: 'profit' },
-            { name: 'Buying List', href: '/admin/buying', needs: 'stock', feature: 'profit' },
+            { name: 'Profit per Dish', href: '/admin/profit', needs: 'reports', feature: 'profit.dishes' },
+            { name: 'Buying List', href: '/admin/buying', needs: 'stock', feature: 'profit.buying' },
             { name: 'Things to Check', href: '/admin/alerts', roles: admins, feature: 'alerts' },
         ],
     },
-    { name: 'Sales Reports', href: '/admin/reports', icon: 'chart', roles: managers, needs: 'reports', feature: 'reports' },
-    { name: 'Customers', href: '/admin/customers', icon: 'users', roles: managers, needs: 'reports', feature: 'reports' },
+    { name: 'Sales Reports', href: '/admin/reports', icon: 'chart', roles: managers, needs: 'reports', feature: 'reports.sales' },
+    { name: 'Customers', href: '/admin/customers', icon: 'users', roles: managers, needs: 'reports', feature: 'reports.customers' },
     { name: 'Loyalty', href: '/admin/loyalty', icon: 'gift', roles: managers, needs: 'loyalty', feature: 'loyalty' },
     { name: 'Staff', href: '/admin/employees', icon: 'staff', roles: managers, needs: 'staff' },
     { name: 'Branches', href: '/admin/branches', icon: 'shop', roles: admins },
@@ -116,8 +119,8 @@ const items: NavItem[] = [
 ];
 
 type Viewer = Pick<User, 'role' | 'permissions' | 'features'> | null | undefined;
-const mayOpen = (viewer: Viewer, { roles, needs, feature }: Pick<NavChild, 'roles' | 'needs' | 'feature'>) =>
-    Boolean(viewer && (!roles || roles.includes(viewer.role)) && (!needs || userCan(viewer, needs)) && (!feature || inPlan(viewer, feature)));
+const mayOpen = (viewer: Viewer, { roles, needs, feature, anyFeature }: Pick<NavChild, 'roles' | 'needs' | 'feature' | 'anyFeature'>) =>
+    Boolean(viewer && (!roles || roles.includes(viewer.role)) && (!needs || userCan(viewer, needs)) && (!feature || inPlan(viewer, feature)) && (!anyFeature || inPlan(viewer, ...anyFeature)));
 
 export const navigationFor = (viewer: Viewer): NavItem[] =>
     items

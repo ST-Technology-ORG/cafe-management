@@ -5,7 +5,7 @@ import { addMonths, parseISO } from 'date-fns';
 import { CafeDetail, Plan, platformService, RecordedPayment } from '@/lib/api/platform-service';
 import { useAuthStore } from '@/lib/store/auth-store';
 import { formatRs } from '@/lib/utils/currency';
-import { FEATURES, namesOf } from '@/lib/utils/features';
+import { FEATURE_KEYS, namesOf } from '@/lib/utils/features';
 import { formatDate } from '@/lib/utils/format';
 import { Choice, dayFromNow, Field, FormDialog, LIMITS, limitText, METHODS, MissingFeatures } from './ui';
 
@@ -71,7 +71,7 @@ export function PlanDialog({ cafe, plans, onClose, save }: DialogProps & { plans
     const offered = plans.filter((plan) => plan.isActive || plan.id === cafe.plan?.id);
     const chosen = offered.find((plan) => plan.id === planId && plan.id !== cafe.plan?.id);
     const over = chosen ? LIMITS.filter(({ used, limit }) => chosen[limit] !== null && cafe.usage[used] > chosen[limit]!).map(({ name }) => name.toLowerCase()) : [];
-    const lost = chosen ? namesOf((cafe.plan?.features ?? FEATURES.map(({ key }) => key)).filter((key) => !chosen.features.includes(key))) : [];
+    const lost = chosen ? namesOf((cafe.plan?.features ?? FEATURE_KEYS).filter((key) => !chosen.features.includes(key))) : [];
     return (
         <FormDialog title="Change plan" action="Change plan" disabled={!chosen} onClose={onClose} onSave={() => save(() => platformService.changePlan(cafe.id, planId), `${cafe.name} is now on ${chosen?.name}`)}>
             <p>The new plan starts now. The due date stays the same.</p>
